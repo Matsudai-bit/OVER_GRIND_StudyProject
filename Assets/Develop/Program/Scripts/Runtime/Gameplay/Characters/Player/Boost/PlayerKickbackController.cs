@@ -11,8 +11,10 @@ public sealed class PlayerKickbackController : MonoBehaviour
     [SerializeField] private PlayerKickbackParameterAsset m_parameterAsset;
     [SerializeField] private LocalTimeScaleManager m_timeScaleManager;
     [SerializeField] private GameplaySequenceChangedEvent m_sequenceChangedEvent;
+    [SerializeField] private GameObject m_slowMotionPostProcessPrefab;
 
     private Rigidbody m_rigidbody;
+    private GameObject m_slowMotionPostProcessInstance;
 
     public PlayerKickbackParameterAsset Parameters => m_parameterAsset;
     public GameplaySequenceChangedEvent SequenceChangedEvent => m_sequenceChangedEvent;
@@ -34,8 +36,15 @@ public sealed class PlayerKickbackController : MonoBehaviour
                 .AddComponent<LocalTimeScaleManager>();
     }
 
-    /// <summary>プレイヤーが無効化された場合も時間倍率を復帰します。</summary>
+    /// <summary>プレイヤーが無効化された場合も時間倍率と画面効果を復帰します。</summary>
     private void OnDisable() => EndSlowMotion();
+
+    /// <summary>生成したポストプロセス用オブジェクトを破棄します。</summary>
+    private void OnDestroy()
+    {
+        if (m_slowMotionPostProcessInstance != null)
+            Destroy(m_slowMotionPostProcessInstance);
+    }
 
     /// <summary>指定ランクの設定を返します。</summary>
     public PlayerKickbackParameterAsset.RankSettings GetSettings(PlayerBoostRank rank) =>
@@ -44,14 +53,27 @@ public sealed class PlayerKickbackController : MonoBehaviour
     /// <summary>全体スローモーションを開始します。</summary>
     public void BeginSlowMotion()
     {
-        if (m_timeScaleManager != null)
-            m_timeScaleManager.BeginGlobalSlowMotion(m_parameterAsset.SlowMotionScale);
-        else
+        if (m_timeScaleManager == null)
+        {
             Debug.LogError("LocalTimeScaleManager を設定してください。", this);
+            return;
+        }
+
+        m_timeScaleManager.BeginGlobalSlowMotion(m_parameterAsset.SlowMotionScale);
+        if (m_slowMotionPostProcessPrefab == null) return;
+
+        if (m_slowMotionPostProcessInstance == null)
+            m_slowMotionPostProcessInstance = Instantiate(m_slowMotionPostProcessPrefab);
+        m_slowMotionPostProcessInstance.SetActive(true);
     }
 
-    /// <summary>全体スローモーションを解除します。</summary>
-    public void EndSlowMotion() => m_timeScaleManager?.EndGlobalSlowMotion();
+    /// <summary>全体スローモーションと画面効果を解除します。</summary>
+    public void EndSlowMotion()
+    {
+        if (m_slowMotionPostProcessInstance != null)
+            m_slowMotionPostProcessInstance.SetActive(false);
+        m_timeScaleManager?.EndGlobalSlowMotion();
+    }
 
     /// <summary>離脱初速を設定します。</summary>
     public void Launch(PlayerMotor motor, PlayerKickbackParameterAsset.RankSettings settings)

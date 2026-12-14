@@ -5,7 +5,7 @@ using UnityEngine;
 [CustomEditor(typeof(PlayerKickbackController))]
 public sealed class PlayerKickbackControllerEditor : Editor
 {
-    /// <summary>設定アセット、時間管理、シーケンス通知を表示します。</summary>
+    /// <summary>設定アセット、時間管理、画面効果、シーケンス通知を表示します。</summary>
     public override void OnInspectorGUI()
     {
         serializedObject.Update();
@@ -13,6 +13,8 @@ public sealed class PlayerKickbackControllerEditor : Editor
             new GUIContent("キックバック設定", "数値と爆発エフェクトは、このアセットで編集します。"));
         EditorGUILayout.PropertyField(serializedObject.FindProperty("m_timeScaleManager"),
             new GUIContent("時間管理（任意）", "未設定の場合は既存の管理コンポーネントを使用し、なければ生成します。"));
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("m_slowMotionPostProcessPrefab"),
+            new GUIContent("スロー中のポストプロセスPrefab（任意）", "スロー中だけ有効にする画面効果のGameObject Prefabです。"));
         EditorGUILayout.PropertyField(serializedObject.FindProperty("m_sequenceChangedEvent"),
             new GUIContent("カットシーン開始イベント", "シーケンス開始時にキックバックを終了して着地します。"));
         serializedObject.ApplyModifiedProperties();
