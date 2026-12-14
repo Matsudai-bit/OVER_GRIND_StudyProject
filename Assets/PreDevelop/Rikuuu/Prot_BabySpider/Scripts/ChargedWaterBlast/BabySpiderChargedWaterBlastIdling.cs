@@ -1,12 +1,9 @@
 using UnityEngine;
 
-public class BabySpiderCountingDown : StateBase<BabySpider>
+public class BabySpiderChargedWaterBlastIdling : StateBase<BabySpider>
 {
     // プレイヤーのTransform
     private Transform m_playerTransform;
-
-    // カウントダウン
-    private float m_countDown = 0.0f;
 
     // ---------------------------------------------------------------
     // ステート共通処理
@@ -19,9 +16,6 @@ public class BabySpiderCountingDown : StateBase<BabySpider>
     {
         // プレイヤーのTransformの取得
         m_playerTransform = Owner.GetPlayerTransform();
-
-        // カウントダウンの初期化
-        m_countDown = Owner.Parameter.ExplodeCountTime;
     }
 
     /// <summary>
@@ -37,19 +31,6 @@ public class BabySpiderCountingDown : StateBase<BabySpider>
     /// <param name="deltaTime">前フレームからの経過時間</param>
     protected override void OnUpdate(float deltaTime)
     {
-        // カウントダウン ----------------------------------------------------------
-
-        // カウントを減らす
-        m_countDown -= deltaTime;
-        // 0以下になったら
-        if(m_countDown <= 0.0f)
-        {
-            // 爆発状態に移行する
-            Machine.ChangeState<BabySpiderExploding>();
-        }
-
-        // 範囲外にいるか ----------------------------------------------------------
-
         // 距離の2乗を求める
         float sqrDistance =
             (
@@ -59,10 +40,10 @@ public class BabySpiderCountingDown : StateBase<BabySpider>
 
         // 範囲の2乗と比較
         float range = Owner.Parameter.ChaseRange;
-        if (sqrDistance >= range * range)
+        if (sqrDistance <= range * range)
         {
             // 追跡状態に遷移する
-            Machine.ChangeState<BabySpiderChasing>();
+            Machine.ChangeState<BabySpiderElectricBlastChasing>();
         }
     }
 

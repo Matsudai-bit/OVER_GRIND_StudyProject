@@ -2,7 +2,7 @@ using Unity.VisualScripting;
 using UnityEngine;
 using static UnityEngine.UI.GridLayoutGroup;
 
-public class BabySpiderExploding : StateBase<BabySpider>
+public class BabySpiderElectricBlastExploding : StateBase<BabySpider>
 {
     // ”š”­‚ÌUŒ‚”»’è‚Ì‚Ìc‚èoŒ»ŠÔ
     private float m_explodeTime = 0.0f;

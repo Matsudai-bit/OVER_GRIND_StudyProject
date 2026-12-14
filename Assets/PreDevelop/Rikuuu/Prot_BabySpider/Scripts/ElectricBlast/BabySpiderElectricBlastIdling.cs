@@ -1,6 +1,6 @@
 using UnityEngine;
 
-public class BabySpiderIdling : StateBase<BabySpider>
+public class BabySpiderElectricBlastIdling : StateBase<BabySpider>
 {
     // ÉvÉåÉCÉÑÅ[ÇÃTransform
     private Transform m_playerTransform;
@@ -43,7 +43,7 @@ public class BabySpiderIdling : StateBase<BabySpider>
         if(sqrDistance <= range * range)
         {
             // í«ê’èÛë‘Ç…ëJà⁄Ç∑ÇÈ
-            Machine.ChangeState<BabySpiderChasing>();
+            Machine.ChangeState<BabySpiderElectricBlastChasing>();
         }
     }
 

@@ -1,7 +1,7 @@
 using System.Data.Common;
 using UnityEngine;
 
-public class BabySpiderChasing : StateBase<BabySpider>
+public class BabySpiderElectricBlastChasing : StateBase<BabySpider>
 {
     // ÉvÉåÉCÉÑÅ[ÇÃTransform
     private Transform m_playerTransform;
@@ -76,7 +76,7 @@ public class BabySpiderChasing : StateBase<BabySpider>
         if (sqrDistance <= range * range)
         {
             // í«ê’èÛë‘Ç…ëJà⁄Ç∑ÇÈ
-            Machine.ChangeState<BabySpiderCountingDown>();
+            Machine.ChangeState<BabySpiderElectricBlastCountingDown>();
         }
     }
 
