@@ -1,94 +1,99 @@
 using UnityEngine;
-using Unity.Cinemachine; // Unity 6 (6000.x) 標準名前空間 (旧バージョンでは Cinemachine)
+using Unity.Cinemachine;
+using CameraShakeSystem;
 
 /// <summary>
-/// Cinemachine Impulse 機能を利用してカメラの振動（シェイク）を制御するクラス。
+/// CameraShakeManager および Timeline の出力を Cinemachine カメラへ適用する拡張コンポーネントです。
 /// </summary>
-public class CinemachineShake : MonoBehaviour
+[ExecuteAlways]
+[DisallowMultipleComponent]
+[AddComponentMenu("Cinemachine/Extensions/Cinemachine Shake")]
+public sealed class CinemachineShake : CinemachineExtension
 {
-    // ==========================================
-    // メンバー変数
-    // ==========================================
+    /// <summary>互換再生用のフォールバックプリセット。</summary>
+    private static CameraShakePreset s_compatPreset;
+
+    [Header("このカメラでの個別倍率")]
+    [Tooltip("この仮想カメラに適用する振動の個別倍率。")]
+    [SerializeField, Range(0f, 2f)] private float m_cameraMultiplier = 1f;
+
+    [Header("動作確認用（読み取り専用）")]
+    [Tooltip("現在フレームに適用中の位置オフセット。")]
+    [SerializeField] private Vector3 m_debugCurrentPositionOffset;
+
+    [Tooltip("現在フレームに適用中の回転オフセット。")]
+    [SerializeField] private Vector3 m_debugCurrentRotationOffset;
 
     /// <summary>
-    /// 振動の発生源となる Cinemachine Impulse Source コンポーネント。
+    /// Cinemachine のパイプライン各ステージ後に呼ばれ、Noise ステージで振動を適用します。
     /// </summary>
-    [Header("インパルス送信元")]
-    [SerializeField]
-    private CinemachineImpulseSource m_impulseSource;
-
-    // ==========================================
-    // Unity イベント関数
-    // ==========================================
-
-    /// <summary>
-    /// コンポーネントの初期化処理を行います。
-    /// </summary>
-    private void Awake()
+    protected override void PostPipelineStageCallback(
+        CinemachineVirtualCameraBase vcam,
+        CinemachineCore.Stage stage,
+        ref CameraState state,
+        float deltaTime)
     {
-        // 参照が未設定の場合、自身または子オブジェクトから自動取得
-        if (m_impulseSource == null)
+        if (stage != CinemachineCore.Stage.Noise || m_cameraMultiplier <= 0f)
         {
-            m_impulseSource = GetComponentInChildren<CinemachineImpulseSource>();
-        }
-
-        // それでも見つからない場合はシーン全体から検索
-        if (m_impulseSource == null)
-        {
-            m_impulseSource = FindFirstObjectByType<CinemachineImpulseSource>();
-        }
-
-        // 検索結果の検証ログ
-        if (m_impulseSource == null)
-        {
-            Debug.LogError("【CinemachineShake】CinemachineImpulseSource が見つかりません。Inspector で設定してください。");
-        }
-    }
-
-    // ==========================================
-    // public メソッド
-    // ==========================================
-
-    /// <summary>
-    /// 指定された条件でカメラの振動（シェイク）を開始します。
-    /// </summary>
-    /// <param name="duration">振動の継続時間（秒）。</param>
-    /// <param name="magnitude">振動の強さ（振れ幅）。</param>
-    /// <param name="isOverwrite">
-    /// true：既存の振動をクリアして上書きします。
-    /// false：既存の振動に新しい振動を加算します。
-    /// </param>
-    public void Shake(float duration, float magnitude, bool isOverwrite = false)
-    {
-        // 安全のための null チェック
-        if (m_impulseSource == null)
-        {
-            Debug.LogWarning("【CinemachineShake】CinemachineImpulseSource が設定されていないため振動できません。");
             return;
         }
 
-        // 上書き指定の場合、現在発生中のインパルスをクリア
-        if (isOverwrite && CinemachineImpulseManager.Instance != null)
+        // マネージャ出力と Timeline 出力を取得して合算
+        CameraShakeSample managerSample = (Application.isPlaying && CameraShakeManager.Instance != null)
+            ? CameraShakeManager.Instance.CurrentOutput
+            : CameraShakeSample.Zero;
+
+        CameraShakeSample timelineSample = CameraShakeTimelineDriver.CurrentSample;
+
+        CameraShakeSample sample = (managerSample + timelineSample) * m_cameraMultiplier;
+        m_debugCurrentPositionOffset = sample.Position;
+        m_debugCurrentRotationOffset = sample.Rotation;
+
+        if (sample.IsZero)
         {
-            CinemachineImpulseManager.Instance.Clear();
+            return;
         }
 
-        // 振動の継続時間を設定
-        m_impulseSource.ImpulseDefinition.ImpulseDuration = duration;
-
-        // 指定した強さの倍率で衝撃を発生
-        m_impulseSource.GenerateImpulseWithForce(magnitude);
+        // カメラのローカル向き基準で位置・回転補正を加算
+        Quaternion currentOrientation = state.RawOrientation * state.OrientationCorrection;
+        state.PositionCorrection += currentOrientation * sample.Position;
+        state.OrientationCorrection *= Quaternion.Euler(sample.Rotation);
     }
 
     /// <summary>
-    /// 現在発生中の振動を即座に強制停止します。
+    /// 既存スクリプト互換用の簡易再生メソッドです。
+    /// </summary>
+    /// <param name="duration">振動時間（秒）。</param>
+    /// <param name="magnitude">振動の強さ。</param>
+    /// <param name="isOverwrite">既存振動を上書き停止するかどうか。</param>
+    public void Shake(float duration, float magnitude, bool isOverwrite = false)
+    {
+        if (CameraShakeManager.Instance == null || duration <= 0f || magnitude <= 0f)
+        {
+            return;
+        }
+
+        if (isOverwrite)
+        {
+            CameraShakeManager.Instance.StopAll();
+        }
+
+        // 互換用プリセットを初回のみ生成
+        if (s_compatPreset == null)
+        {
+            s_compatPreset = ScriptableObject.CreateInstance<CameraShakePreset>();
+            s_compatPreset.hideFlags = HideFlags.HideAndDontSave;
+        }
+
+        CameraShakeManager.Instance.Play2D(s_compatPreset, false, magnitude);
+    }
+
+    /// <summary>
+    /// 既存スクリプト互換用の停止メソッドです。
     /// </summary>
     public void StopShake()
     {
-        // 全てのインパルス振動を即座にクリア
-        if (CinemachineImpulseManager.Instance != null)
-        {
-            CinemachineImpulseManager.Instance.Clear();
-        }
+        CameraShakeTimelineDriver.Reset();
+        CameraShakeManager.Instance?.StopAll();
     }
 }

@@ -1,188 +1,172 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using CameraShakeSystem;
 
 /// <summary>
-/// CameraShake クラスの動作テストおよびデバッグを行うクラス。
+/// CameraShake の動作テスト（単発・ループ個別停止・Transform追従）を行うデバッグクラス。
 /// </summary>
 public class CameraShakeTest : MonoBehaviour
-{            
-    /// <summary>
-    /// 振動入力テスト用のプリセット設定データ。
-    /// </summary>
-    [System.Serializable]
-    public class ShakeInputPreset
-    {
-        /// <summary>
-        /// Inspector 上で識別するためのプリセット名。
-        /// </summary>
-        public string m_presetName = "新規パターン";
+{
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    [Header("単発プリセットテスト")]
+    [Tooltip("単発テスト用のプリセット。")]
+    [SerializeField] private CameraShakePreset m_singlePreset;
 
-        /// <summary>
-        /// 発動トリガーとなるキー。
-        /// </summary>
-        public Key m_triggerKey = Key.O;
+    [Tooltip("単発テストの実行キー。")]
+    [SerializeField] private Key m_singleKey = Key.O;
 
-        /// <summary>
-        /// 振動の継続時間（秒）。
-        /// </summary>
-        public float m_duration = 0.3f;
+    [Header("ループ再生＆Handle個別停止テスト")]
+    [Tooltip("ループテスト用のプリセット。")]
+    [SerializeField] private CameraShakePreset m_loopPreset;
 
-        /// <summary>
-        /// 振動の強さ（振れ幅）。
-        /// </summary>
-        public float m_magnitude = 0.5f;
+    [Tooltip("ループ開始・停止の切り替えキー。")]
+    [SerializeField] private Key m_loopToggleKey = Key.P;
 
-        /// <summary>
-        /// 既存の振動を上書きするかどうか。
-        /// </summary>
-        public bool m_isOverwrite = false;
-    }
-    /// <summary>
-    /// 制御対象の CameraShake コンポーネント。
-    /// </summary>
-    [Header("制御対象")]
-    [SerializeField]
-    private CameraShake m_CameraShake;
+    [Header("追従ターゲット（3D距離減衰）テスト")]
+    [Tooltip("3D 追従テスト用のプリセット。")]
+    [SerializeField] private CameraShakePreset m_followPreset;
 
-    /// <summary>
-    /// 振動設定パターン1（加算テスト用）。
-    /// </summary>
-    [Header("振動設定1（加算）")]
-    [SerializeField]
-    private ShakeInputPreset m_preset1 = new ShakeInputPreset
-    {
-        m_presetName = "パターン1（加算）",
-        m_triggerKey = Key.O,
-        m_duration = 0.3f,
-        m_magnitude = 0.5f,
-        m_isOverwrite = false
-    };
+    [Tooltip("追従対象の Transform。")]
+    [SerializeField] private Transform m_followTarget;
 
-    /// <summary>
-    /// 振動設定パターン2（上書きテスト用）。
-    /// </summary>
-    [Header("振動設定2（上書き）")]
-    [SerializeField]
-    private ShakeInputPreset m_preset2 = new ShakeInputPreset
-    {
-        m_presetName = "パターン2（上書き）",
-        m_triggerKey = Key.P,
-        m_duration = 1.0f,
-        m_magnitude = 1.0f,
-        m_isOverwrite = true
-    };
+    [Tooltip("3D 追従の開始・停止キー。")]
+    [SerializeField] private Key m_followKey = Key.K;
 
-    /// <summary>
-    /// 振動を強制停止させるキー。
-    /// </summary>
-    [Header("強制停止設定")]
-    [SerializeField]
-    private Key m_stopKey = Key.M;
+    [Header("全停止")]
+    [Tooltip("全振動の強制停止キー。")]
+    [SerializeField] private Key m_stopAllKey = Key.M;
 
-    /// <summary>
-    /// コンポーネントの初期化処理を行います。
-    /// </summary>
-    private void Start()
-    {
-        // 参照未設定の場合はシーン内から自動取得
-        if (m_CameraShake == null)
-        {
-            m_CameraShake = FindFirstObjectByType<CameraShake>();
-        }
-    }
+    /// <summary>ループ再生中の操作ハンドル。</summary>
+    private CameraShakeHandle m_loopHandle;
 
-    /// <summary>
-    /// 毎フレームのキー入力を監視します。
-    /// </summary>
+    /// <summary>追従再生中の操作ハンドル。</summary>
+    private CameraShakeHandle m_followHandle;
+
     private void Update()
     {
-        // キーボード接続状態の安全確認
         Keyboard keyboard = Keyboard.current;
         if (keyboard == null)
         {
             return;
         }
 
-        // パターン1 の入力判定
-        if (m_preset1.m_triggerKey != Key.None && keyboard[m_preset1.m_triggerKey].wasPressedThisFrame)
+        // 各テストキーの押下判定
+        if (m_singleKey != Key.None && keyboard[m_singleKey].wasPressedThisFrame)
         {
-            TriggerShake(m_preset1);
+            PlaySingle();
         }
 
-        // パターン2 の入力判定
-        if (m_preset2.m_triggerKey != Key.None && keyboard[m_preset2.m_triggerKey].wasPressedThisFrame)
+        if (m_loopToggleKey != Key.None && keyboard[m_loopToggleKey].wasPressedThisFrame)
         {
-            TriggerShake(m_preset2);
+            ToggleLoop();
         }
 
-        // 強制停止キーの入力判定
-        if (m_stopKey != Key.None && keyboard[m_stopKey].wasPressedThisFrame)
+        if (m_followKey != Key.None && keyboard[m_followKey].wasPressedThisFrame)
         {
-            StopShake();
+            ToggleFollow();
+        }
+
+        if (m_stopAllKey != Key.None && keyboard[m_stopAllKey].wasPressedThisFrame)
+        {
+            StopAll();
         }
     }
 
-    /// <summary>
-    /// テスト用のオンスクリーン GUI を描画します。
-    /// </summary>
     private void OnGUI()
     {
-        GUILayout.BeginArea(new Rect(20, 20, 320, 220), GUI.skin.box);
+        GUILayout.BeginArea(new Rect(20, 20, 340, 240), GUI.skin.box);
         GUILayout.Label("<b>Camera Shake Tester</b>");
 
-        DrawPresetButton(m_preset1);
-        DrawPresetButton(m_preset2);
-
-        GUILayout.Space(10);
-        if (GUILayout.Button($"<b>停止 [{m_stopKey}]</b>", GUILayout.Height(30)))
+        // 単発再生ボタン
+        GUI.enabled = m_singlePreset != null;
+        if (GUILayout.Button($"単発再生 [{m_singleKey}] : {(m_singlePreset ? m_singlePreset.name : "未設定")}"))
         {
-            StopShake();
+            PlaySingle();
+        }
+
+        // ループ再生・停止ボタン
+        GUI.enabled = m_loopPreset != null;
+        bool isLooping = m_loopHandle != null && m_loopHandle.IsPlaying;
+        string loopLabel = isLooping ? $"ループ個別停止 [{m_loopToggleKey}]" : $"ループ開始 [{m_loopToggleKey}]";
+        if (GUILayout.Button(loopLabel))
+        {
+            ToggleLoop();
+        }
+
+        // 3D追従再生・停止ボタン
+        GUI.enabled = m_followPreset != null && m_followTarget != null;
+        bool isFollowing = m_followHandle != null && m_followHandle.IsPlaying;
+        string followLabel = isFollowing ? $"追従振動停止 [{m_followKey}]" : $"追従振動開始 [{m_followKey}]";
+        if (GUILayout.Button(followLabel))
+        {
+            ToggleFollow();
+        }
+
+        // 全停止ボタン
+        GUI.enabled = true;
+        GUILayout.Space(8);
+        if (GUILayout.Button($"<b>全振動を強制停止 [{m_stopAllKey}]</b>", GUILayout.Height(28)))
+        {
+            StopAll();
         }
 
         GUILayout.EndArea();
     }
+
     /// <summary>
-    /// プリセット設定に基づいてカメラ振動を実行します。
+    /// 単発プリセットを 2D 再生します。
     /// </summary>
-    /// <param name="preset">実行対象の入力プリセットデータ。</param>
-    private void TriggerShake(ShakeInputPreset preset)
+    private void PlaySingle()
     {
-        if (m_CameraShake == null || preset == null)
+        if (m_singlePreset == null || CameraShakeManager.Instance == null)
         {
             return;
         }
 
-        m_CameraShake.Shake(preset.m_duration, preset.m_magnitude, preset.m_isOverwrite);
+        CameraShakeManager.Instance.Play2D(m_singlePreset);
     }
 
     /// <summary>
-    /// カメラ振動を停止させます。
+    /// ループ振動の開始と個別停止を切り替えます。
     /// </summary>
-    private void StopShake()
+    private void ToggleLoop()
     {
-        if (m_CameraShake != null)
+        if (m_loopHandle != null && m_loopHandle.IsPlaying)
         {
-            m_CameraShake.StopShake();
+            // ループ中の振動だけをピンポイント停止
+            m_loopHandle.Stop();
+            m_loopHandle = null;
+        }
+        else if (m_loopPreset != null && CameraShakeManager.Instance != null)
+        {
+            m_loopHandle = CameraShakeManager.Instance.Play2D(m_loopPreset, loopOverride: true);
         }
     }
 
     /// <summary>
-    /// オンスクリーン GUI にプリセット用のテストボタンを描画します。
+    /// 3D 追従振動の開始と個別停止を切り替えます。
     /// </summary>
-    /// <param name="preset">描画対象の入力プリセットデータ。</param>
-    private void DrawPresetButton(ShakeInputPreset preset)
+    private void ToggleFollow()
     {
-        if (preset == null)
+        if (m_followHandle != null && m_followHandle.IsPlaying)
         {
-            return;
+            m_followHandle.Stop();
+            m_followHandle = null;
         }
-
-        string modeText = preset.m_isOverwrite ? "上書き" : "加算";
-        string buttonText = $"{preset.m_presetName} [{preset.m_triggerKey}]\n秒数: {preset.m_duration}s / 振れ幅: {preset.m_magnitude} ({modeText})";
-
-        if (GUILayout.Button(buttonText))
+        else if (m_followPreset != null && m_followTarget != null && CameraShakeManager.Instance != null)
         {
-            TriggerShake(preset);
+            m_followHandle = CameraShakeManager.Instance.Play3DFollowing(m_followPreset, m_followTarget);
         }
     }
+
+    /// <summary>
+    /// すべての振動を停止し、ハンドルをクリアします。
+    /// </summary>
+    private void StopAll()
+    {
+        m_loopHandle = null;
+        m_followHandle = null;
+        CameraShakeManager.Instance?.StopAll();
+    }
+#endif
 }
