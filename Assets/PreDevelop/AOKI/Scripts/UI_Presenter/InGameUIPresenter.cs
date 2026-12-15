@@ -114,7 +114,7 @@ public class InGameUiPresenter : MonoBehaviour
         // スピードメーターの更新
         if (m_vehicleView != null) m_vehicleView.UpdateSpeed(newSpeed);
 
-        // ★追加: HPゲージの3D傾き（奥行き）にも速度を伝える
+        //HPゲージの3D傾き（奥行き）にも速度を伝える
         if (m_hpView != null) m_hpView.UpdateSpeed(newSpeed);
     }
 

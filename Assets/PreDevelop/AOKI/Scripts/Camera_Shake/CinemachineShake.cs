@@ -25,7 +25,7 @@ public sealed class CinemachineShake : CinemachineExtension
     [SerializeField] private Vector3 m_debugCurrentRotationOffset;
 
     /// <summary>
-    /// Cinemachine のパイプライン各ステージ後に呼ばれ、Noise ステージで振動を適用します。
+    /// Cinemachine のパイプライン最終ステージ後に呼ばれ、他のカメラ制御の後に振動を適用します。
     /// </summary>
     protected override void PostPipelineStageCallback(
         CinemachineVirtualCameraBase vcam,
@@ -33,7 +33,7 @@ public sealed class CinemachineShake : CinemachineExtension
         ref CameraState state,
         float deltaTime)
     {
-        if (stage != CinemachineCore.Stage.Noise || m_cameraMultiplier <= 0f)
+        if (stage != CinemachineCore.Stage.Finalize || m_cameraMultiplier <= 0f)
         {
             return;
         }

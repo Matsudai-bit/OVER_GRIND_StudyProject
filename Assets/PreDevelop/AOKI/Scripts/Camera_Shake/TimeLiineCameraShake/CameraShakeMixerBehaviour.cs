@@ -68,8 +68,8 @@ namespace CameraShakeSystem
                 totalSample += sample;
             }
 
-            // 有効なクリップがあればドライバーへ反映、なければリセット
-            if (hasActiveClip)
+            // 有効なクリップがあり、かつ揺れがゼロでなければドライバーへ反映
+            if (hasActiveClip && !totalSample.IsZero)
             {
                 CameraShakeTimelineDriver.SetSample(this, totalSample);
             }
