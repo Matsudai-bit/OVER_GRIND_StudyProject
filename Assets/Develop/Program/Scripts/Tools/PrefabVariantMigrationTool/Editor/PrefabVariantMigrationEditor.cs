@@ -1365,7 +1365,7 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
                 $"解除可能な参照エラー: {result.InvalidBaseToVariantReferenceCount}");
 
             EditorGUILayout.LabelField(
-                $"参照しているScene/Prefab: {result.DependentPrefabOrSceneCount}");
+                $"参照している外部Asset: {result.DependentPrefabOrSceneCount}");
         }
     }
 
@@ -1537,12 +1537,36 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
             EditorGUILayout.LabelField(
                 $"変換後に追加: {result.AddedIdentityCount}");
 
+            EditorGUILayout.Space(4.0f);
+            EditorGUILayout.LabelField(
+                "外部参照修復",
+                m_miniBoldStyle);
+
+            EditorGUILayout.LabelField(
+                $"変換前に検出: {result.CapturedExternalReferenceCount}");
+
+            EditorGUILayout.LabelField(
+                $"修復: {result.RepairedExternalReferenceCount}");
+
+            EditorGUILayout.LabelField(
+                $"修復Asset: {result.RepairedExternalAssetCount}");
+
+            EditorGUILayout.LabelField(
+                $"未解決: {result.UnresolvedExternalReferenceCount}");
+
+            if (result.UnresolvedExternalReferenceCount > 0)
+            {
+                EditorGUILayout.HelpBox(
+                    "未解決の外部参照があります。安全のため変換成功として扱うべきではありません。",
+                    MessageType.Error);
+            }
+
             if (result.ChangedLocalIdCount > 0
                 || result.MissingIdentityCount > 0)
             {
                 EditorGUILayout.HelpBox(
                     "GUIDは維持されていますが、一部の内部Local File IDが変化しています。"
-                    + " Prefab内部Object/Componentを外部Assetから直接参照している場合は参照確認を推奨します。",
+                    + " 変換前に検出できた外部参照は自動修復しますが、変換後はログの修復件数も確認してください。",
                     MessageType.Warning);
             }
         }
@@ -2032,9 +2056,10 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
                 + $"Base作成: {m_basePrefabPath}\n\n"
                 + "一時Variantを作成し、元Prefabの.metaを維持したまま"
                 + ".prefab本体だけをVariant内容へ置換します。\n"
-                + "既存Prefab InstanceのOverrideへ影響する可能性があるため、"
-                + "事前検証の警告を確認してください。\n"
-                + "実行前に自動バックアップを作成します。",
+                + "Prefab内部Local File IDが変化した場合は、変換前に検出した"
+                + "Scene / Prefab / ScriptableObject系Assetの外部参照も自動修復します。\n"
+                + "修復できない参照がある場合はロールバックします。\n"
+                + "実行前に元Prefabと修復対象Assetを自動バックアップします。",
                 "変換実行",
                 "キャンセル");
 

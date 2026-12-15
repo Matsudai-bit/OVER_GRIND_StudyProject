@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -63,6 +65,10 @@ internal static class PrefabVariantMigrationUtilityEditor
         public int InvalidBaseToVariantReferenceCount;
         public int DependentPrefabOrSceneCount;
 
+        // 移行元Prefabへ依存している外部Asset Path
+        public readonly List<string> DependentAssetPaths =
+            new List<string>();
+
         public bool HasErrors
         {
             get
@@ -111,6 +117,10 @@ internal static class PrefabVariantMigrationUtilityEditor
         public int ChangedLocalIdCount;
         public int MissingIdentityCount;
         public int AddedIdentityCount;
+        public int CapturedExternalReferenceCount;
+        public int RepairedExternalReferenceCount;
+        public int UnresolvedExternalReferenceCount;
+        public int RepairedExternalAssetCount;
         public PrefabAssetType ResultPrefabType = PrefabAssetType.NotAPrefab;
     }
 
@@ -160,6 +170,35 @@ internal static class PrefabVariantMigrationUtilityEditor
     {
         public readonly Dictionary<string, ObjectIdentity> Identities =
             new Dictionary<string, ObjectIdentity>();
+    }
+
+    /// <summary>
+    /// Prefab外部Assetに保存されているPrefab内部参照の記録です。
+    /// </summary>
+    private sealed class ExternalReferenceSnapshot
+    {
+        public readonly List<ExternalReferenceAssetRecord> Assets =
+            new List<ExternalReferenceAssetRecord>();
+
+        public readonly HashSet<long> ReferencedLocalIds =
+            new HashSet<long>();
+
+        public readonly List<string> UnsupportedAssetPaths =
+            new List<string>();
+
+        public int TotalReferenceCount;
+    }
+
+    /// <summary>
+    /// 1つの外部Asset内に存在する参照情報です。
+    /// </summary>
+    private sealed class ExternalReferenceAssetRecord
+    {
+        public string AssetPath = string.Empty;
+        public bool HasUtf8Bom;
+
+        public readonly Dictionary<long, int> ReferenceCounts =
+            new Dictionary<long, int>();
     }
 
     /// <summary>
@@ -1102,13 +1141,37 @@ internal static class PrefabVariantMigrationUtilityEditor
         ObjectIdentitySnapshot beforeSnapshot =
             CaptureIdentitySnapshot(sourcePrefab);
 
+        ObjectIdentitySnapshot beforeSemanticSnapshot =
+            CaptureSemanticIdentitySnapshot(sourcePrefab);
+
+        ExternalReferenceSnapshot externalReferenceSnapshot =
+            CaptureExternalReferenceSnapshot(
+                result.BeforeGuid,
+                beforeSemanticSnapshot,
+                analysis.DependentAssetPaths);
+
+        result.CapturedExternalReferenceCount =
+            externalReferenceSnapshot.TotalReferenceCount;
+
         string backupDirectory = string.Empty;
         string temporaryVariantPath = string.Empty;
         bool baseCreated = false;
         bool sourceReplaced = false;
+        bool externalAssetsBackedUp = false;
 
         try
         {
+            if (externalReferenceSnapshot.UnsupportedAssetPaths.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    "外部参照を持つ可能性があるAssetの一部がUnityテキスト形式ではないため、"
+                    + "安全に自動修復できません。Project Settings > Editor > Asset Serializationを"
+                    + "Force Textにして再保存してから実行してください。\n\n"
+                    + string.Join("\n", externalReferenceSnapshot.UnsupportedAssetPaths));
+            }
+
+            ValidateLoadedSceneSafety(
+                externalReferenceSnapshot);
             EditorUtility.DisplayProgressBar(
                 "Prefab Variant Migration",
                 "バックアップを作成しています...",
@@ -1120,6 +1183,13 @@ internal static class PrefabVariantMigrationUtilityEditor
             PrefabVariantMigrationLogEditor.Info(
                 "Backup",
                 $"バックアップ作成: '{backupDirectory}'");
+
+            BackupExternalReferenceAssets(
+                backupDirectory,
+                externalReferenceSnapshot);
+
+            externalAssetsBackedUp =
+                true;
 
             EditorUtility.DisplayProgressBar(
                 "Prefab Variant Migration",
@@ -1229,6 +1299,43 @@ internal static class PrefabVariantMigrationUtilityEditor
             ObjectIdentitySnapshot afterSnapshot =
                 CaptureIdentitySnapshot(convertedPrefab);
 
+            ObjectIdentitySnapshot afterSemanticSnapshot =
+                CaptureSemanticIdentitySnapshot(convertedPrefab);
+
+            Dictionary<long, ObjectIdentity> externalObjectRemap =
+                BuildExternalObjectRemap(
+                    result.BeforeGuid,
+                    beforeSemanticSnapshot,
+                    afterSemanticSnapshot,
+                    externalReferenceSnapshot.ReferencedLocalIds,
+                    out List<long> unresolvedExternalLocalIds);
+
+            result.UnresolvedExternalReferenceCount =
+                unresolvedExternalLocalIds.Count;
+
+            if (unresolvedExternalLocalIds.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    "Prefab外から参照されている内部Objectの一部を変換後Prefabへ対応付けできませんでした。"
+                    + " 外部参照を保護するため自動ロールバックします。\n\n"
+                    + "未解決Local File ID: "
+                    + string.Join(", ", unresolvedExternalLocalIds));
+            }
+
+            EditorUtility.DisplayProgressBar(
+                "Prefab Variant Migration",
+                "Scene / Prefab / Assetの外部参照を修復しています...",
+                0.9f);
+
+            RepairExternalReferences(
+                externalReferenceSnapshot,
+                result.BeforeGuid,
+                externalObjectRemap,
+                result);
+
+            ReloadAffectedScenesIfNeeded(
+                externalReferenceSnapshot);
+
             CompareIdentitySnapshots(
                 beforeSnapshot,
                 afterSnapshot,
@@ -1246,12 +1353,19 @@ internal static class PrefabVariantMigrationUtilityEditor
                 "Prefab Variantへの移行が完了しました。"
                 + " GUIDは維持されています。";
 
+            if (result.CapturedExternalReferenceCount > 0)
+            {
+                result.Message +=
+                    $"\n外部参照 {result.RepairedExternalReferenceCount} 件を"
+                    + $" {result.RepairedExternalAssetCount} Assetで自動修復しました。";
+            }
+
             if (result.ChangedLocalIdCount > 0
                 || result.MissingIdentityCount > 0)
             {
                 result.Message +=
-                    "\n一部の内部Local File IDが変化しています。"
-                    + " 既存Prefab InstanceのOverrideと外部参照を確認してください。";
+                    "\n内部Local File IDは変化していますが、変換前に検出できた"
+                    + "Scene / Prefab / ScriptableObject系の外部参照は修復済みです。";
             }
 
             PrefabVariantMigrationLogEditor.Info(
@@ -1265,6 +1379,14 @@ internal static class PrefabVariantMigrationUtilityEditor
             Debug.LogException(exception);
             PrefabVariantMigrationLogEditor.WriteException(exception);
 
+            if (externalAssetsBackedUp
+                && !string.IsNullOrEmpty(backupDirectory))
+            {
+                RestoreExternalReferenceAssets(
+                    backupDirectory,
+                    externalReferenceSnapshot);
+            }
+
             if (sourceReplaced && !string.IsNullOrEmpty(backupDirectory))
             {
                 RestoreBackup(sourcePath, backupDirectory);
@@ -1276,6 +1398,9 @@ internal static class PrefabVariantMigrationUtilityEditor
             {
                 AssetDatabase.DeleteAsset(basePrefabPath);
             }
+
+            ReloadAffectedScenesIfNeeded(
+                externalReferenceSnapshot);
 
             result.AfterGuid = AssetDatabase.AssetPathToGUID(sourcePath);
             result.IsSuccess = false;
@@ -1464,7 +1589,7 @@ internal static class PrefabVariantMigrationUtilityEditor
     }
 
     /// <summary>
-    /// 移行元Prefabを参照しているScene・Prefabを検出します。
+    /// 移行元Prefabを参照している外部Assetを検出します。
     /// </summary>
     /// <param name="sourcePath">移行元PrefabのAsset Path。</param>
     /// <param name="result">解析結果。</param>
@@ -1479,63 +1604,11 @@ internal static class PrefabVariantMigrationUtilityEditor
 
         const int DISPLAY_PATH_LIMIT = 6;
 
-        string[] assetPaths =
-            AssetDatabase.GetAllAssetPaths();
-
         List<string> dependentPaths =
-            new List<string>();
+            CollectDependentAssetPaths(sourcePath);
 
-        for (int i = 0; i < assetPaths.Length; i++)
-        {
-            string assetPath =
-                assetPaths[i];
-
-            if (string.Equals(
-                assetPath,
-                sourcePath,
-                StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            bool isPrefab =
-                assetPath.EndsWith(
-                    ".prefab",
-                    StringComparison.OrdinalIgnoreCase);
-
-            bool isScene =
-                assetPath.EndsWith(
-                    ".unity",
-                    StringComparison.OrdinalIgnoreCase);
-
-            if (!isPrefab && !isScene)
-            {
-                continue;
-            }
-
-            string[] dependencies =
-                AssetDatabase.GetDependencies(
-                    assetPath,
-                    true);
-
-            for (int dependencyIndex = 0;
-                dependencyIndex < dependencies.Length;
-                dependencyIndex++)
-            {
-                if (!string.Equals(
-                    dependencies[dependencyIndex],
-                    sourcePath,
-                    StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                dependentPaths.Add(
-                    assetPath);
-
-                break;
-            }
-        }
+        result.DependentAssetPaths.Clear();
+        result.DependentAssetPaths.AddRange(dependentPaths);
 
         result.DependentPrefabOrSceneCount =
             dependentPaths.Count;
@@ -1551,9 +1624,9 @@ internal static class PrefabVariantMigrationUtilityEditor
                 dependentPaths.Count);
 
         string message =
-            $"{dependentPaths.Count} 個のScene/Prefabが移行元Prefabを参照しています。\n"
-            + "Regular PrefabからVariantへの構造変更では内部Local File IDが変化する場合があり、"
-            + "既存Prefab InstanceのOverrideに影響する可能性があります。\n\n";
+            $"{dependentPaths.Count} 個の外部Assetが移行元Prefabへ依存しています。\n"
+            + "変換時にPrefab内部Local File IDが変化した場合は、"
+            + "Scene / Prefab / ScriptableObject系Asset内の参照を自動修復します。\n\n";
 
         for (int i = 0; i < displayCount; i++)
         {
@@ -1570,8 +1643,93 @@ internal static class PrefabVariantMigrationUtilityEditor
         AddIssue(
             result,
             IssueSeverity.WARNING,
-            "移行元Prefabを参照しているScene/Prefabがあります",
+            "移行元Prefabを参照している外部Assetがあります",
             message);
+    }
+
+    /// <summary>
+    /// 移行元Prefabへ依存している外部Asset Pathを取得します。
+    /// </summary>
+    private static List<string> CollectDependentAssetPaths(
+        string sourcePath)
+    {
+        string[] assetPaths =
+            AssetDatabase.GetAllAssetPaths();
+
+        List<string> dependentPaths =
+            new List<string>();
+
+        for (int i = 0; i < assetPaths.Length; i++)
+        {
+            string assetPath =
+                assetPaths[i];
+
+            if (!IsExternalReferenceCandidatePath(assetPath)
+                || string.Equals(
+                    assetPath,
+                    sourcePath,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string[] dependencies =
+                AssetDatabase.GetDependencies(
+                    assetPath,
+                    false);
+
+            for (int dependencyIndex = 0;
+                dependencyIndex < dependencies.Length;
+                dependencyIndex++)
+            {
+                if (!string.Equals(
+                    dependencies[dependencyIndex],
+                    sourcePath,
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                dependentPaths.Add(assetPath);
+                break;
+            }
+        }
+
+        return dependentPaths;
+    }
+
+    /// <summary>
+    /// 外部参照修復の候補Assetか判定します。
+    /// </summary>
+    private static bool IsExternalReferenceCandidatePath(
+        string assetPath)
+    {
+        if (string.IsNullOrEmpty(assetPath)
+            || !assetPath.StartsWith(
+                "Assets/",
+                StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string extension =
+            Path.GetExtension(assetPath);
+
+        switch (extension.ToLowerInvariant())
+        {
+            case ".unity":
+            case ".prefab":
+            case ".asset":
+            case ".playable":
+            case ".controller":
+            case ".overridecontroller":
+            case ".anim":
+            case ".mat":
+                return true;
+
+            default:
+                return false;
+        }
     }
 
     /// <summary>
@@ -2908,6 +3066,749 @@ internal static class PrefabVariantMigrationUtilityEditor
         }
 
         return root.Find(namePath);
+    }
+
+    /// <summary>
+    /// Root名やSibling Indexの変更に影響されない名前パスでPrefab内部Objectを記録します。
+    /// </summary>
+    private static ObjectIdentitySnapshot CaptureSemanticIdentitySnapshot(
+        GameObject prefabRoot)
+    {
+        ObjectIdentitySnapshot snapshot =
+            new ObjectIdentitySnapshot();
+
+        Transform root =
+            prefabRoot.transform;
+
+        Transform[] transforms =
+            root.GetComponentsInChildren<Transform>(true);
+
+        for (int i = 0; i < transforms.Length; i++)
+        {
+            Transform current =
+                transforms[i];
+
+            string namePath =
+                GetNamePath(current, root);
+
+            TryAddIdentity(
+                snapshot,
+                $"GO:{namePath}",
+                current.gameObject);
+
+            Component[] components =
+                current.GetComponents<Component>();
+
+            Dictionary<Type, int> typeIndices =
+                new Dictionary<Type, int>();
+
+            for (int componentIndex = 0;
+                componentIndex < components.Length;
+                componentIndex++)
+            {
+                Component component =
+                    components[componentIndex];
+
+                if (component == null)
+                {
+                    continue;
+                }
+
+                Type type =
+                    component.GetType();
+
+                if (!typeIndices.TryGetValue(
+                    type,
+                    out int typeIndex))
+                {
+                    typeIndex = 0;
+                }
+
+                typeIndices[type] =
+                    typeIndex + 1;
+
+                TryAddIdentity(
+                    snapshot,
+                    $"COMP:{namePath}:{type.AssemblyQualifiedName}:{typeIndex}",
+                    component);
+            }
+        }
+
+        return snapshot;
+    }
+
+    /// <summary>
+    /// Prefab外部Assetに保存されているPrefab内部Objectへの参照を記録します。
+    /// </summary>
+    private static ExternalReferenceSnapshot CaptureExternalReferenceSnapshot(
+        string sourceGuid,
+        ObjectIdentitySnapshot sourceIdentitySnapshot,
+        IReadOnlyList<string> dependentAssetPaths)
+    {
+        ExternalReferenceSnapshot snapshot =
+            new ExternalReferenceSnapshot();
+
+        if (string.IsNullOrEmpty(sourceGuid)
+            || sourceIdentitySnapshot == null
+            || dependentAssetPaths == null)
+        {
+            return snapshot;
+        }
+
+        HashSet<long> sourceLocalIds =
+            new HashSet<long>();
+
+        foreach (KeyValuePair<string, ObjectIdentity> pair
+            in sourceIdentitySnapshot.Identities)
+        {
+            if (!string.Equals(
+                pair.Value.Guid,
+                sourceGuid,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            sourceLocalIds.Add(
+                pair.Value.LocalId);
+        }
+
+        Regex referenceRegex =
+            CreateExternalReferenceRegex(sourceGuid);
+
+        for (int i = 0;
+            i < dependentAssetPaths.Count;
+            i++)
+        {
+            string assetPath =
+                dependentAssetPaths[i];
+
+            if (!TryReadUnityTextAsset(
+                assetPath,
+                out string text,
+                out bool hasUtf8Bom))
+            {
+                snapshot.UnsupportedAssetPaths.Add(
+                    assetPath);
+
+                PrefabVariantMigrationLogEditor.Warning(
+                    "ExternalReference",
+                    $"UnityテキストAssetとして読み込めないため自動修復対象外です: '{assetPath}'");
+
+                continue;
+            }
+
+            MatchCollection matches =
+                referenceRegex.Matches(text);
+
+            ExternalReferenceAssetRecord assetRecord =
+                null;
+
+            for (int matchIndex = 0;
+                matchIndex < matches.Count;
+                matchIndex++)
+            {
+                Match match =
+                    matches[matchIndex];
+
+                if (!long.TryParse(
+                    match.Groups["fileId"].Value,
+                    out long localId)
+                    || !sourceLocalIds.Contains(localId))
+                {
+                    continue;
+                }
+
+                if (assetRecord == null)
+                {
+                    assetRecord =
+                        new ExternalReferenceAssetRecord
+                        {
+                            AssetPath = assetPath,
+                            HasUtf8Bom = hasUtf8Bom
+                        };
+                }
+
+                if (!assetRecord.ReferenceCounts.TryGetValue(
+                    localId,
+                    out int count))
+                {
+                    count = 0;
+                }
+
+                assetRecord.ReferenceCounts[localId] =
+                    count + 1;
+
+                snapshot.ReferencedLocalIds.Add(
+                    localId);
+
+                snapshot.TotalReferenceCount++;
+            }
+
+            if (assetRecord == null)
+            {
+                continue;
+            }
+
+            snapshot.Assets.Add(
+                assetRecord);
+
+            PrefabVariantMigrationLogEditor.Info(
+                "ExternalReference",
+                $"外部参照Snapshot: Asset='{assetPath}', "
+                + $"References={assetRecord.ReferenceCounts.Count}, "
+                + $"Occurrences={GetReferenceOccurrenceCount(assetRecord)}");
+        }
+
+        PrefabVariantMigrationLogEditor.Info(
+            "ExternalReference",
+            $"Snapshot完了: Assets={snapshot.Assets.Count}, "
+            + $"References={snapshot.TotalReferenceCount}, "
+            + $"Unsupported={snapshot.UnsupportedAssetPaths.Count}");
+
+        return snapshot;
+    }
+
+    /// <summary>
+    /// 1Asset内の参照出現数を取得します。
+    /// </summary>
+    private static int GetReferenceOccurrenceCount(
+        ExternalReferenceAssetRecord assetRecord)
+    {
+        int total = 0;
+
+        foreach (KeyValuePair<long, int> pair
+            in assetRecord.ReferenceCounts)
+        {
+            total += pair.Value;
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// Unity YAML内のPrefab参照を検出する正規表現を作成します。
+    /// </summary>
+    private static Regex CreateExternalReferenceRegex(
+        string sourceGuid)
+    {
+        string escapedGuid =
+            Regex.Escape(sourceGuid);
+
+        string pattern =
+            @"(?<prefix>\{fileID:\s*)(?<fileId>-?\d+)"
+            + @"(?<guidPrefix>\s*,\s*guid:\s*)"
+            + @"(?<guid>"
+            + escapedGuid
+            + @")"
+            + @"(?<suffix>\s*,\s*type:\s*\d+\s*\})";
+
+        return new Regex(
+            pattern,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
+    /// <summary>
+    /// UnityテキストAssetを読み込みます。
+    /// </summary>
+    private static bool TryReadUnityTextAsset(
+        string assetPath,
+        out string text,
+        out bool hasUtf8Bom)
+    {
+        text = string.Empty;
+        hasUtf8Bom = false;
+
+        string absolutePath =
+            GetAbsoluteAssetPath(assetPath);
+
+        if (string.IsNullOrEmpty(absolutePath)
+            || !File.Exists(absolutePath))
+        {
+            return false;
+        }
+
+        byte[] bytes =
+            File.ReadAllBytes(absolutePath);
+
+        if (bytes.Length <= 0)
+        {
+            return false;
+        }
+
+        hasUtf8Bom =
+            bytes.Length >= 3
+            && bytes[0] == 0xEF
+            && bytes[1] == 0xBB
+            && bytes[2] == 0xBF;
+
+        int offset =
+            hasUtf8Bom
+                ? 3
+                : 0;
+
+        text =
+            Encoding.UTF8.GetString(
+                bytes,
+                offset,
+                bytes.Length - offset);
+
+        string trimmed =
+            text.TrimStart();
+
+        return trimmed.StartsWith(
+                "%YAML",
+                StringComparison.Ordinal)
+            || trimmed.StartsWith(
+                "--- !u!",
+                StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Asset Pathを絶対パスへ変換します。
+    /// </summary>
+    private static string GetAbsoluteAssetPath(
+        string assetPath)
+    {
+        string projectRoot =
+            Directory.GetParent(Application.dataPath)?.FullName;
+
+        if (string.IsNullOrEmpty(projectRoot)
+            || string.IsNullOrEmpty(assetPath))
+        {
+            return string.Empty;
+        }
+
+        return Path.GetFullPath(
+            Path.Combine(
+                projectRoot,
+                assetPath));
+    }
+
+    /// <summary>
+    /// 外部参照を持つAssetをバックアップします。
+    /// </summary>
+    private static void BackupExternalReferenceAssets(
+        string backupDirectory,
+        ExternalReferenceSnapshot snapshot)
+    {
+        if (snapshot == null
+            || snapshot.Assets.Count <= 0)
+        {
+            return;
+        }
+
+        string externalBackupRoot =
+            Path.Combine(
+                backupDirectory,
+                "ExternalReferences");
+
+        for (int i = 0;
+            i < snapshot.Assets.Count;
+            i++)
+        {
+            string assetPath =
+                snapshot.Assets[i].AssetPath;
+
+            string sourceAbsolutePath =
+                GetAbsoluteAssetPath(assetPath);
+
+            if (string.IsNullOrEmpty(sourceAbsolutePath)
+                || !File.Exists(sourceAbsolutePath))
+            {
+                throw new FileNotFoundException(
+                    "外部参照Assetのバックアップ元を取得できません。",
+                    assetPath);
+            }
+
+            string destinationPath =
+                Path.Combine(
+                    externalBackupRoot,
+                    assetPath.Replace('/', Path.DirectorySeparatorChar));
+
+            string destinationDirectory =
+                Path.GetDirectoryName(destinationPath);
+
+            if (!string.IsNullOrEmpty(destinationDirectory))
+            {
+                Directory.CreateDirectory(
+                    destinationDirectory);
+            }
+
+            File.Copy(
+                sourceAbsolutePath,
+                destinationPath,
+                true);
+
+            string sourceMetaPath =
+                sourceAbsolutePath + ".meta";
+
+            if (File.Exists(sourceMetaPath))
+            {
+                File.Copy(
+                    sourceMetaPath,
+                    destinationPath + ".meta",
+                    true);
+            }
+        }
+
+        PrefabVariantMigrationLogEditor.Info(
+            "Backup",
+            $"外部参照Assetを {snapshot.Assets.Count} 件バックアップしました。");
+    }
+
+    /// <summary>
+    /// 外部参照Assetをバックアップから復元します。
+    /// </summary>
+    private static void RestoreExternalReferenceAssets(
+        string backupDirectory,
+        ExternalReferenceSnapshot snapshot)
+    {
+        if (snapshot == null
+            || snapshot.Assets.Count <= 0
+            || string.IsNullOrEmpty(backupDirectory))
+        {
+            return;
+        }
+
+        string externalBackupRoot =
+            Path.Combine(
+                backupDirectory,
+                "ExternalReferences");
+
+        for (int i = 0;
+            i < snapshot.Assets.Count;
+            i++)
+        {
+            string assetPath =
+                snapshot.Assets[i].AssetPath;
+
+            string destinationAbsolutePath =
+                GetAbsoluteAssetPath(assetPath);
+
+            string backupPath =
+                Path.Combine(
+                    externalBackupRoot,
+                    assetPath.Replace('/', Path.DirectorySeparatorChar));
+
+            if (!File.Exists(backupPath)
+                || string.IsNullOrEmpty(destinationAbsolutePath))
+            {
+                continue;
+            }
+
+            File.Copy(
+                backupPath,
+                destinationAbsolutePath,
+                true);
+
+            string backupMetaPath =
+                backupPath + ".meta";
+
+            if (File.Exists(backupMetaPath))
+            {
+                File.Copy(
+                    backupMetaPath,
+                    destinationAbsolutePath + ".meta",
+                    true);
+            }
+
+            AssetDatabase.ImportAsset(
+                assetPath,
+                ImportAssetOptions.ForceUpdate);
+        }
+
+        PrefabVariantMigrationLogEditor.Warning(
+            "Rollback",
+            $"外部参照Assetを {snapshot.Assets.Count} 件バックアップから復元しました。");
+    }
+
+    /// <summary>
+    /// 外部参照が存在するSceneを安全に再読み込みできる状態か確認します。
+    /// </summary>
+    private static void ValidateLoadedSceneSafety(
+        ExternalReferenceSnapshot snapshot)
+    {
+        if (snapshot == null)
+        {
+            return;
+        }
+
+        bool hasLoadedAffectedScene =
+            false;
+
+        for (int i = 0;
+            i < snapshot.Assets.Count;
+            i++)
+        {
+            string assetPath =
+                snapshot.Assets[i].AssetPath;
+
+            if (!assetPath.EndsWith(
+                ".unity",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            Scene scene =
+                SceneManager.GetSceneByPath(assetPath);
+
+            if (!scene.IsValid()
+                || !scene.isLoaded)
+            {
+                continue;
+            }
+
+            hasLoadedAffectedScene =
+                true;
+
+            if (scene.isDirty)
+            {
+                throw new InvalidOperationException(
+                    $"外部参照を修復するScene '{assetPath}' に未保存変更があります。"
+                    + " Sceneを保存してから再実行してください。");
+            }
+        }
+
+        if (!hasLoadedAffectedScene)
+        {
+            return;
+        }
+
+        for (int sceneIndex = 0;
+            sceneIndex < SceneManager.sceneCount;
+            sceneIndex++)
+        {
+            Scene scene =
+                SceneManager.GetSceneAt(sceneIndex);
+
+            if (scene.IsValid()
+                && scene.isLoaded
+                && scene.isDirty)
+            {
+                throw new InvalidOperationException(
+                    $"Scene再読み込みが必要ですが、開いているScene '{scene.path}' に未保存変更があります。"
+                    + " すべて保存してから再実行してください。");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 変換前後のSemantic Keyから旧Local File IDと新Local File IDの対応表を作成します。
+    /// </summary>
+    private static Dictionary<long, ObjectIdentity> BuildExternalObjectRemap(
+        string sourceGuid,
+        ObjectIdentitySnapshot beforeSnapshot,
+        ObjectIdentitySnapshot afterSnapshot,
+        HashSet<long> referencedLocalIds,
+        out List<long> unresolvedLocalIds)
+    {
+        Dictionary<long, ObjectIdentity> remap =
+            new Dictionary<long, ObjectIdentity>();
+
+        unresolvedLocalIds =
+            new List<long>();
+
+        Dictionary<long, string> beforeKeyByLocalId =
+            new Dictionary<long, string>();
+
+        foreach (KeyValuePair<string, ObjectIdentity> pair
+            in beforeSnapshot.Identities)
+        {
+            if (!string.Equals(
+                pair.Value.Guid,
+                sourceGuid,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            beforeKeyByLocalId[pair.Value.LocalId] =
+                pair.Key;
+        }
+
+        foreach (long oldLocalId in referencedLocalIds)
+        {
+            if (!beforeKeyByLocalId.TryGetValue(
+                oldLocalId,
+                out string semanticKey)
+                || !afterSnapshot.Identities.TryGetValue(
+                    semanticKey,
+                    out ObjectIdentity afterIdentity))
+            {
+                unresolvedLocalIds.Add(
+                    oldLocalId);
+
+                continue;
+            }
+
+            remap[oldLocalId] =
+                afterIdentity;
+        }
+
+        return remap;
+    }
+
+    /// <summary>
+    /// 外部Asset内の旧Local File ID参照を変換後のLocal File IDへ置換します。
+    /// </summary>
+    private static void RepairExternalReferences(
+        ExternalReferenceSnapshot snapshot,
+        string sourceGuid,
+        Dictionary<long, ObjectIdentity> objectRemap,
+        ConversionResult result)
+    {
+        if (snapshot == null
+            || snapshot.Assets.Count <= 0)
+        {
+            return;
+        }
+
+        Regex referenceRegex =
+            CreateExternalReferenceRegex(sourceGuid);
+
+        for (int assetIndex = 0;
+            assetIndex < snapshot.Assets.Count;
+            assetIndex++)
+        {
+            ExternalReferenceAssetRecord assetRecord =
+                snapshot.Assets[assetIndex];
+
+            if (!TryReadUnityTextAsset(
+                assetRecord.AssetPath,
+                out string text,
+                out bool hasUtf8Bom))
+            {
+                throw new InvalidOperationException(
+                    $"外部参照Asset '{assetRecord.AssetPath}' を修復時に読み込めませんでした。");
+            }
+
+            int repairedCount =
+                0;
+
+            string repairedText =
+                referenceRegex.Replace(
+                    text,
+                    match =>
+                    {
+                        if (!long.TryParse(
+                            match.Groups["fileId"].Value,
+                            out long oldLocalId)
+                            || !assetRecord.ReferenceCounts.ContainsKey(oldLocalId))
+                        {
+                            return match.Value;
+                        }
+
+                        if (!objectRemap.TryGetValue(
+                            oldLocalId,
+                            out ObjectIdentity newIdentity))
+                        {
+                            return match.Value;
+                        }
+
+                        repairedCount++;
+
+                        return match.Groups["prefix"].Value
+                            + newIdentity.LocalId
+                            + match.Groups["guidPrefix"].Value
+                            + newIdentity.Guid
+                            + match.Groups["suffix"].Value;
+                    });
+
+            int expectedCount =
+                GetReferenceOccurrenceCount(assetRecord);
+
+            if (repairedCount != expectedCount)
+            {
+                throw new InvalidOperationException(
+                    $"外部参照Asset '{assetRecord.AssetPath}' の修復件数が一致しません。"
+                    + $" Expected={expectedCount}, Actual={repairedCount}");
+            }
+
+            Encoding encoding =
+                new UTF8Encoding(
+                    hasUtf8Bom);
+
+            File.WriteAllText(
+                GetAbsoluteAssetPath(assetRecord.AssetPath),
+                repairedText,
+                encoding);
+
+            AssetDatabase.ImportAsset(
+                assetRecord.AssetPath,
+                ImportAssetOptions.ForceUpdate);
+
+            result.RepairedExternalReferenceCount +=
+                repairedCount;
+
+            result.RepairedExternalAssetCount++;
+
+            PrefabVariantMigrationLogEditor.Info(
+                "ExternalReference",
+                $"修復完了: Asset='{assetRecord.AssetPath}', References={repairedCount}");
+        }
+    }
+
+    /// <summary>
+    /// 影響を受けるSceneが開かれている場合、保存済みScene構成を再読み込みします。
+    /// </summary>
+    private static void ReloadAffectedScenesIfNeeded(
+        ExternalReferenceSnapshot snapshot)
+    {
+        if (snapshot == null)
+        {
+            return;
+        }
+
+        bool requiresReload =
+            false;
+
+        for (int i = 0;
+            i < snapshot.Assets.Count;
+            i++)
+        {
+            string assetPath =
+                snapshot.Assets[i].AssetPath;
+
+            if (!assetPath.EndsWith(
+                ".unity",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            Scene scene =
+                SceneManager.GetSceneByPath(assetPath);
+
+            if (scene.IsValid()
+                && scene.isLoaded)
+            {
+                requiresReload =
+                    true;
+
+                break;
+            }
+        }
+
+        if (!requiresReload)
+        {
+            return;
+        }
+
+        SceneSetup[] sceneSetup =
+            EditorSceneManager.GetSceneManagerSetup();
+
+        EditorSceneManager.NewScene(
+            NewSceneSetup.EmptyScene,
+            NewSceneMode.Single);
+
+        EditorSceneManager.RestoreSceneManagerSetup(
+            sceneSetup);
+
+        PrefabVariantMigrationLogEditor.Info(
+            "ExternalReference",
+            "外部参照を修復した開いているSceneを再読み込みしました。");
     }
 
     /// <summary>
