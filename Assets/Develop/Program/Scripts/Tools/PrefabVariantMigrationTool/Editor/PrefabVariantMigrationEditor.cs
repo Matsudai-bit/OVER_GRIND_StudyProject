@@ -427,6 +427,18 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
 
         DrawAnalysisSummary(m_analysisResult);
 
+        if (m_analysisResult.DuplicateSiblingNameGroupCount > 0)
+        {
+            EditorGUILayout.Space(SECTION_SPACING);
+            DrawDuplicateNameFixSection();
+        }
+
+        if (m_analysisResult.InvalidBaseToVariantReferenceCount > 0)
+        {
+            EditorGUILayout.Space(SECTION_SPACING);
+            DrawReferenceFixSection();
+        }
+
         EditorGUILayout.Space(SECTION_SPACING);
         DrawSectionHeader("検証メッセージ");
 
@@ -449,6 +461,219 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
             "変換・結果へ",
             3,
             canProceed);
+    }
+
+    /// <summary>
+    /// BaseからVariant専用Objectへの参照解除UIを描画します。
+    /// </summary>
+    private void DrawReferenceFixSection()
+    {
+        DrawSectionHeader(
+            "参照エラーの解除");
+
+        EditorGUILayout.HelpBox(
+            "Baseへ含めるComponentが、Variant専用Objectを参照しています。\n"
+            + "この参照はBase Prefabへ移行できないため、対象フィールドの参照をNone(null)へ変更できます。",
+            MessageType.Error);
+
+        EditorGUILayout.HelpBox(
+            "参照を解除すると、そのフィールドを使用する処理やUnityEventが動作しなくなる可能性があります。\n"
+            + "実行前に確認ウィンドウを表示し、自動バックアップを作成します。",
+            MessageType.Warning);
+
+        using (new EditorGUI.DisabledScope(
+            m_sourcePrefab == null))
+        {
+            if (GUILayout.Button(
+                $"参照エラーを解除 "
+                + $"({m_analysisResult.InvalidBaseToVariantReferenceCount} 件)",
+                GUILayout.Height(32.0f)))
+            {
+                ExecuteReferenceFix();
+            }
+        }
+    }
+
+    /// <summary>
+    /// BaseからVariant専用Objectへの参照を確認後に解除します。
+    /// </summary>
+    private void ExecuteReferenceFix()
+    {
+        if (m_sourcePrefab == null
+            || m_analysisResult == null
+            || m_analysisResult.InvalidBaseToVariantReferenceCount <= 0)
+        {
+            return;
+        }
+
+        string sourcePath =
+            AssetDatabase.GetAssetPath(
+                m_sourcePrefab);
+
+        bool confirmed =
+            EditorUtility.DisplayDialog(
+                "参照エラーを解除します",
+                "Base側からVariant専用Objectへの参照をNone(null)へ変更します。\n\n"
+                + $"対象Prefab:\n{sourcePath}\n\n"
+                + $"解除する参照: "
+                + $"{m_analysisResult.InvalidBaseToVariantReferenceCount} 件\n\n"
+                + "この操作により、参照先を必要とする処理やUnityEventが動作しなくなる可能性があります。\n"
+                + "実行前に元Prefabと.metaを自動バックアップします。\n\n"
+                + "参照を解除してもよろしいですか？",
+                "参照を解除",
+                "キャンセル");
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        // 参照解除ではHierarchy構造を変更しないため、
+        // Index Pathで現在のBase選択状態を保持する
+        HashSet<string> includedIndexPaths =
+            CreateIncludedIndexPaths();
+
+        PrefabVariantMigrationUtilityEditor.ReferenceFixResult fixResult =
+            PrefabVariantMigrationUtilityEditor.ClearBaseToVariantReferences(
+                m_sourcePrefab,
+                includedIndexPaths);
+
+        if (!fixResult.IsSuccess)
+        {
+            EditorUtility.DisplayDialog(
+                "参照の解除に失敗しました",
+                fixResult.Message,
+                "OK");
+
+            RunAnalysis();
+            return;
+        }
+
+        m_sourcePrefab =
+            AssetDatabase.LoadAssetAtPath<GameObject>(
+                sourcePath);
+
+        BuildHierarchyTree();
+
+        ApplyIncludedIndexPaths(
+            m_hierarchyRoot,
+            includedIndexPaths);
+
+        RunAnalysis();
+
+        EditorUtility.DisplayDialog(
+            "参照の解除が完了しました",
+            fixResult.Message
+            + $"\n\nGUID: {fixResult.AfterGuid}"
+            + $"\nバックアップ:\n{fixResult.BackupDirectory}",
+            "OK");
+    }
+
+    /// <summary>
+    /// 重複GameObject名の自動修正UIを描画します。
+    /// </summary>
+    private void DrawDuplicateNameFixSection()
+    {
+        DrawSectionHeader(
+            "重複GameObject名の自動修正");
+
+        EditorGUILayout.HelpBox(
+            "同一親配下で完全に同じ名前のGameObjectへ連番を付けて一意化します。\n"
+            + "例: HitBox / HitBox / HitBox → HitBox1 / HitBox2 / HitBox3\n\n"
+            + "既に使用されている名前とは衝突しない番号を自動的に選びます。",
+            MessageType.Warning);
+
+        EditorGUILayout.HelpBox(
+            "GameObject名を文字列で検索する処理や、Hierarchy Pathを使用するAnimation等がある場合は"
+            + "リネームの影響を受ける可能性があります。修正前に自動バックアップを作成します。",
+            MessageType.Info);
+
+        using (new EditorGUI.DisabledScope(
+            m_sourcePrefab == null))
+        {
+            if (GUILayout.Button(
+                $"重複名を自動修正 "
+                + $"({m_analysisResult.DuplicateSiblingGameObjectCount} Object)",
+                GUILayout.Height(32.0f)))
+            {
+                ExecuteDuplicateNameFix();
+            }
+        }
+    }
+
+    /// <summary>
+    /// 重複GameObject名を自動修正します。
+    /// </summary>
+    private void ExecuteDuplicateNameFix()
+    {
+        if (m_sourcePrefab == null
+            || m_analysisResult == null
+            || m_analysisResult.DuplicateSiblingNameGroupCount <= 0)
+        {
+            return;
+        }
+
+        string sourcePath =
+            AssetDatabase.GetAssetPath(
+                m_sourcePrefab);
+
+        bool confirmed =
+            EditorUtility.DisplayDialog(
+                "重複GameObject名を修正します",
+                "同一親配下の重複GameObject名へ連番を付けます。\n\n"
+                + $"対象Prefab:\n{sourcePath}\n\n"
+                + $"重複グループ: "
+                + $"{m_analysisResult.DuplicateSiblingNameGroupCount}\n"
+                + $"変更対象Object: "
+                + $"{m_analysisResult.DuplicateSiblingGameObjectCount}\n\n"
+                + "名前文字列検索やAnimationのHierarchy Pathへ影響する可能性があります。\n"
+                + "実行前に自動バックアップを作成します。",
+                "自動修正を実行",
+                "キャンセル");
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        // GameObject名の変更ではSibling Indexが変わらないため、
+        // Index Pathで現在のBase選択状態を保持する
+        HashSet<string> includedIndexPaths =
+            CreateIncludedIndexPaths();
+
+        PrefabVariantMigrationUtilityEditor.DuplicateNameFixResult fixResult =
+            PrefabVariantMigrationUtilityEditor.FixDuplicateSiblingNames(
+                m_sourcePrefab);
+
+        if (!fixResult.IsSuccess)
+        {
+            EditorUtility.DisplayDialog(
+                "重複名の修正に失敗しました",
+                fixResult.Message,
+                "OK");
+
+            RunAnalysis();
+            return;
+        }
+
+        m_sourcePrefab =
+            AssetDatabase.LoadAssetAtPath<GameObject>(
+                sourcePath);
+
+        BuildHierarchyTree();
+
+        ApplyIncludedIndexPaths(
+            m_hierarchyRoot,
+            includedIndexPaths);
+
+        RunAnalysis();
+
+        EditorUtility.DisplayDialog(
+            "重複名の修正が完了しました",
+            fixResult.Message
+            + $"\n\nGUID: {fixResult.AfterGuid}"
+            + $"\nバックアップ:\n{fixResult.BackupDirectory}",
+            "OK");
     }
 
     /// <summary>
@@ -807,6 +1032,18 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
 
             EditorGUILayout.LabelField(
                 $"Missing Script: {result.MissingScriptCount}");
+
+            EditorGUILayout.LabelField(
+                $"重複名グループ: {result.DuplicateSiblingNameGroupCount}");
+
+            EditorGUILayout.LabelField(
+                $"重複名対象Object: {result.DuplicateSiblingGameObjectCount}");
+
+            EditorGUILayout.LabelField(
+                $"解除可能な参照エラー: {result.InvalidBaseToVariantReferenceCount}");
+
+            EditorGUILayout.LabelField(
+                $"参照しているScene/Prefab: {result.DependentPrefabOrSceneCount}");
         }
     }
 
@@ -872,9 +1109,12 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
             EditorGUILayout.Space(4.0f);
 
             EditorGUILayout.LabelField(
-                "③ 既存PrefabをVariant化",
+                "③ 一時Variantを生成し元Prefab本体へ反映",
                 m_miniBoldStyle);
             EditorGUILayout.LabelField(sourcePath);
+            EditorGUILayout.LabelField(
+                ".metaは維持し、.prefab本体のみVariant内容へ置換します。",
+                EditorStyles.miniLabel);
 
             EditorGUILayout.Space(4.0f);
 
@@ -1321,6 +1561,36 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
     }
 
     /// <summary>
+    /// 保存していたIndex PathからBase選択状態を復元します。
+    /// </summary>
+    /// <param name="node">復元するHierarchy Node。</param>
+    /// <param name="includedIndexPaths">Baseへ含めるIndex Path集合。</param>
+    private void ApplyIncludedIndexPaths(
+        HierarchyNode node,
+        HashSet<string> includedIndexPaths)
+    {
+        if (node == null
+            || includedIndexPaths == null)
+        {
+            return;
+        }
+
+        node.IncludedInBase =
+            node.IsRoot
+            || includedIndexPaths.Contains(
+                node.IndexPath);
+
+        for (int i = 0;
+            i < node.Children.Count;
+            i++)
+        {
+            ApplyIncludedIndexPaths(
+                node.Children[i],
+                includedIndexPaths);
+        }
+    }
+
+    /// <summary>
     /// 現在のBase選択Index Path集合を生成します。
     /// </summary>
     private HashSet<string> CreateIncludedIndexPaths()
@@ -1418,7 +1688,10 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
                 + $"移行元: {sourcePath}\n"
                 + $"GUID: {guid}\n\n"
                 + $"Base作成: {m_basePrefabPath}\n\n"
-                + "元Prefabを同一パスへVariantとして上書きします。\n"
+                + "一時Variantを作成し、元Prefabの.metaを維持したまま"
+                + ".prefab本体だけをVariant内容へ置換します。\n"
+                + "既存Prefab InstanceのOverrideへ影響する可能性があるため、"
+                + "事前検証の警告を確認してください。\n"
                 + "実行前に自動バックアップを作成します。",
                 "変換実行",
                 "キャンセル");

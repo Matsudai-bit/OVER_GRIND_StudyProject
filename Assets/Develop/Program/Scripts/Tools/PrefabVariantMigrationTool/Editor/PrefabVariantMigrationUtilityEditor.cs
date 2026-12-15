@@ -58,6 +58,10 @@ internal static class PrefabVariantMigrationUtilityEditor
         public int ComponentCount;
         public int NestedPrefabCount;
         public int MissingScriptCount;
+        public int DuplicateSiblingNameGroupCount;
+        public int DuplicateSiblingGameObjectCount;
+        public int InvalidBaseToVariantReferenceCount;
+        public int DependentPrefabOrSceneCount;
 
         public bool HasErrors
         {
@@ -107,6 +111,33 @@ internal static class PrefabVariantMigrationUtilityEditor
         public int MissingIdentityCount;
         public int AddedIdentityCount;
         public PrefabAssetType ResultPrefabType = PrefabAssetType.NotAPrefab;
+    }
+
+    /// <summary>
+    /// 重複GameObject名の自動修正結果です。
+    /// </summary>
+    internal sealed class DuplicateNameFixResult
+    {
+        public bool IsSuccess;
+        public string Message = string.Empty;
+        public string BackupDirectory = string.Empty;
+        public string BeforeGuid = string.Empty;
+        public string AfterGuid = string.Empty;
+        public int RenamedGameObjectCount;
+        public int FixedGroupCount;
+    }
+
+    /// <summary>
+    /// BaseからVariant専用Objectへの参照解除結果です。
+    /// </summary>
+    internal sealed class ReferenceFixResult
+    {
+        public bool IsSuccess;
+        public string Message = string.Empty;
+        public string BackupDirectory = string.Empty;
+        public string BeforeGuid = string.Empty;
+        public string AfterGuid = string.Empty;
+        public int ClearedReferenceCount;
     }
 
     /// <summary>
@@ -168,6 +199,7 @@ internal static class PrefabVariantMigrationUtilityEditor
 
         ValidateSourcePrefab(sourcePrefab, sourcePath, result);
         ValidateBasePath(sourcePath, basePrefabPath, result);
+        ValidateDependentAssets(sourcePath, result);
 
         if (includedIndexPaths == null || !includedIndexPaths.Contains(string.Empty))
         {
@@ -260,6 +292,655 @@ internal static class PrefabVariantMigrationUtilityEditor
     }
 
     /// <summary>
+    /// 同一親配下の重複GameObject名を連番で一意化します。
+    /// </summary>
+    /// <param name="sourcePrefab">修正するPrefab。</param>
+    /// <returns>修正結果。</returns>
+    internal static DuplicateNameFixResult FixDuplicateSiblingNames(
+        GameObject sourcePrefab)
+    {
+        DuplicateNameFixResult result =
+            new DuplicateNameFixResult();
+
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            result.Message =
+                "Play Mode中は重複名を修正できません。";
+
+            return result;
+        }
+
+        if (sourcePrefab == null)
+        {
+            result.Message =
+                "修正対象のPrefabが設定されていません。";
+
+            return result;
+        }
+
+        string sourcePath =
+            AssetDatabase.GetAssetPath(sourcePrefab);
+
+        if (string.IsNullOrEmpty(sourcePath)
+            || !sourcePath.EndsWith(
+                ".prefab",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            result.Message =
+                "Assets配下のPrefab Assetを指定してください。";
+
+            return result;
+        }
+
+        result.BeforeGuid =
+            AssetDatabase.AssetPathToGUID(sourcePath);
+
+        ObjectIdentitySnapshot beforeIdentitySnapshot =
+            CaptureIndexIdentitySnapshot(sourcePrefab);
+
+        string backupDirectory =
+            string.Empty;
+
+        GameObject contentsRoot =
+            null;
+
+        try
+        {
+            EditorUtility.DisplayProgressBar(
+                "Prefab Variant Migration",
+                "重複名修正前のバックアップを作成しています...",
+                0.2f);
+
+            backupDirectory =
+                CreateBackup(sourcePath);
+
+            result.BackupDirectory =
+                backupDirectory;
+
+            EditorUtility.DisplayProgressBar(
+                "Prefab Variant Migration",
+                "重複GameObject名を連番化しています...",
+                0.5f);
+
+            contentsRoot =
+                PrefabUtility.LoadPrefabContents(sourcePath);
+
+            RenameDuplicateSiblingNames(
+                contentsRoot.transform,
+                ref result.FixedGroupCount,
+                ref result.RenamedGameObjectCount);
+
+            if (result.RenamedGameObjectCount <= 0)
+            {
+                result.AfterGuid =
+                    result.BeforeGuid;
+
+                result.IsSuccess =
+                    true;
+
+                result.Message =
+                    "修正対象の重複GameObject名はありませんでした。";
+
+                return result;
+            }
+
+            bool success;
+
+            // LoadPrefabContentsで編集した内容を元Prefabへ保存する
+            PrefabUtility.SaveAsPrefabAsset(
+                contentsRoot,
+                sourcePath,
+                out success);
+
+            if (!success)
+            {
+                throw new InvalidOperationException(
+                    "重複名修正後のPrefab保存に失敗しました。");
+            }
+
+            PrefabUtility.UnloadPrefabContents(
+                contentsRoot);
+
+            contentsRoot =
+                null;
+
+            AssetDatabase.SaveAssets();
+
+            AssetDatabase.ImportAsset(
+                sourcePath,
+                ImportAssetOptions.ForceUpdate);
+
+            result.AfterGuid =
+                AssetDatabase.AssetPathToGUID(sourcePath);
+
+            if (!string.Equals(
+                result.BeforeGuid,
+                result.AfterGuid,
+                StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "重複名修正前後でPrefabのGUIDが変化しました。");
+            }
+
+            GameObject renamedPrefab =
+                AssetDatabase.LoadAssetAtPath<GameObject>(
+                    sourcePath);
+
+            if (renamedPrefab == null)
+            {
+                throw new InvalidOperationException(
+                    "重複名修正後のPrefabを読み込めませんでした。");
+            }
+
+            ObjectIdentitySnapshot afterIdentitySnapshot =
+                CaptureIndexIdentitySnapshot(renamedPrefab);
+
+            ValidateIdentitySnapshotStable(
+                beforeIdentitySnapshot,
+                afterIdentitySnapshot,
+                "重複名修正");
+
+            result.IsSuccess =
+                true;
+
+            result.Message =
+                $"{result.FixedGroupCount} グループ、"
+                + $"{result.RenamedGameObjectCount} 個のGameObject名を修正しました。";
+
+            return result;
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
+
+            if (!string.IsNullOrEmpty(
+                backupDirectory))
+            {
+                if (contentsRoot != null)
+                {
+                    PrefabUtility.UnloadPrefabContents(
+                        contentsRoot);
+
+                    contentsRoot =
+                        null;
+                }
+
+                RestoreBackup(
+                    sourcePath,
+                    backupDirectory);
+            }
+
+            AssetDatabase.Refresh();
+
+            result.AfterGuid =
+                AssetDatabase.AssetPathToGUID(sourcePath);
+
+            result.IsSuccess =
+                false;
+
+            result.Message =
+                "重複GameObject名の修正に失敗しました。"
+                + " 元Prefabはバックアップから復元しています。"
+                + $"\n\n{exception.Message}";
+
+            return result;
+        }
+        finally
+        {
+            if (contentsRoot != null)
+            {
+                PrefabUtility.UnloadPrefabContents(
+                    contentsRoot);
+            }
+
+            EditorUtility.ClearProgressBar();
+        }
+    }
+
+    /// <summary>
+    /// Base側ComponentからVariant専用Objectへの参照を解除します。
+    /// </summary>
+    /// <param name="sourcePrefab">修正するPrefab。</param>
+    /// <param name="includedIndexPaths">
+    /// Baseへ含めるGameObjectのIndex Path集合。
+    /// </param>
+    /// <returns>参照解除結果。</returns>
+    internal static ReferenceFixResult ClearBaseToVariantReferences(
+        GameObject sourcePrefab,
+        HashSet<string> includedIndexPaths)
+    {
+        ReferenceFixResult result =
+            new ReferenceFixResult();
+
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            result.Message =
+                "Play Mode中は参照を解除できません。";
+
+            return result;
+        }
+
+        if (sourcePrefab == null)
+        {
+            result.Message =
+                "修正対象のPrefabが設定されていません。";
+
+            return result;
+        }
+
+        if (includedIndexPaths == null
+            || !includedIndexPaths.Contains(string.Empty))
+        {
+            result.Message =
+                "Baseへ含めるHierarchy情報が不正です。";
+
+            return result;
+        }
+
+        string sourcePath =
+            AssetDatabase.GetAssetPath(sourcePrefab);
+
+        if (string.IsNullOrEmpty(sourcePath)
+            || !sourcePath.EndsWith(
+                ".prefab",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            result.Message =
+                "Assets配下のPrefab Assetを指定してください。";
+
+            return result;
+        }
+
+        result.BeforeGuid =
+            AssetDatabase.AssetPathToGUID(sourcePath);
+
+        ObjectIdentitySnapshot beforeIdentitySnapshot =
+            CaptureIndexIdentitySnapshot(sourcePrefab);
+
+        string backupDirectory =
+            string.Empty;
+
+        GameObject contentsRoot =
+            null;
+
+        try
+        {
+            EditorUtility.DisplayProgressBar(
+                "Prefab Variant Migration",
+                "参照解除前のバックアップを作成しています...",
+                0.2f);
+
+            backupDirectory =
+                CreateBackup(sourcePath);
+
+            result.BackupDirectory =
+                backupDirectory;
+
+            EditorUtility.DisplayProgressBar(
+                "Prefab Variant Migration",
+                "BaseからVariant専用Objectへの参照を解除しています...",
+                0.5f);
+
+            contentsRoot =
+                PrefabUtility.LoadPrefabContents(
+                    sourcePath);
+
+            Transform root =
+                contentsRoot.transform;
+
+            Dictionary<Transform, string> indexPathMap =
+                CreateIndexPathMap(root);
+
+            Component[] components =
+                root.GetComponentsInChildren<Component>(true);
+
+            for (int componentIndex = 0;
+                componentIndex < components.Length;
+                componentIndex++)
+            {
+                Component component =
+                    components[componentIndex];
+
+                if (component == null
+                    || component is Transform)
+                {
+                    continue;
+                }
+
+                Transform owner =
+                    component.transform;
+
+                if (!indexPathMap.TryGetValue(
+                    owner,
+                    out string ownerIndexPath)
+                    || !includedIndexPaths.Contains(
+                        ownerIndexPath))
+                {
+                    continue;
+                }
+
+                SerializedObject serializedObject =
+                    new SerializedObject(component);
+
+                SerializedProperty property =
+                    serializedObject.GetIterator();
+
+                bool enterChildren =
+                    true;
+
+                bool componentChanged =
+                    false;
+
+                while (property.Next(enterChildren))
+                {
+                    enterChildren =
+                        false;
+
+                    if (property.propertyType !=
+                        SerializedPropertyType.ObjectReference)
+                    {
+                        continue;
+                    }
+
+                    UnityEngine.Object reference =
+                        property.objectReferenceValue;
+
+                    Transform referencedTransform =
+                        GetReferencedTransform(reference);
+
+                    if (referencedTransform == null
+                        || referencedTransform == root.parent
+                        || !referencedTransform.IsChildOf(root))
+                    {
+                        continue;
+                    }
+
+                    if (!indexPathMap.TryGetValue(
+                        referencedTransform,
+                        out string referencedIndexPath)
+                        || includedIndexPaths.Contains(
+                            referencedIndexPath))
+                    {
+                        continue;
+                    }
+
+                    property.objectReferenceValue =
+                        null;
+
+                    result.ClearedReferenceCount++;
+
+                    componentChanged =
+                        true;
+                }
+
+                if (!componentChanged)
+                {
+                    continue;
+                }
+
+                serializedObject.ApplyModifiedPropertiesWithoutUndo();
+
+                EditorUtility.SetDirty(
+                    component);
+
+                if (PrefabUtility.IsPartOfPrefabInstance(
+                    component))
+                {
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(
+                        component);
+                }
+            }
+
+            if (result.ClearedReferenceCount <= 0)
+            {
+                result.AfterGuid =
+                    result.BeforeGuid;
+
+                result.IsSuccess =
+                    true;
+
+                result.Message =
+                    "解除対象の参照はありませんでした。";
+
+                return result;
+            }
+
+            bool success;
+
+            PrefabUtility.SaveAsPrefabAsset(
+                contentsRoot,
+                sourcePath,
+                out success);
+
+            if (!success)
+            {
+                throw new InvalidOperationException(
+                    "参照解除後のPrefab保存に失敗しました。");
+            }
+
+            PrefabUtility.UnloadPrefabContents(
+                contentsRoot);
+
+            contentsRoot =
+                null;
+
+            AssetDatabase.SaveAssets();
+
+            AssetDatabase.ImportAsset(
+                sourcePath,
+                ImportAssetOptions.ForceUpdate);
+
+            result.AfterGuid =
+                AssetDatabase.AssetPathToGUID(
+                    sourcePath);
+
+            if (!string.Equals(
+                result.BeforeGuid,
+                result.AfterGuid,
+                StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "参照解除前後でPrefabのGUIDが変化しました。");
+            }
+
+            GameObject updatedPrefab =
+                AssetDatabase.LoadAssetAtPath<GameObject>(
+                    sourcePath);
+
+            if (updatedPrefab == null)
+            {
+                throw new InvalidOperationException(
+                    "参照解除後のPrefabを読み込めませんでした。");
+            }
+
+            ObjectIdentitySnapshot afterIdentitySnapshot =
+                CaptureIndexIdentitySnapshot(
+                    updatedPrefab);
+
+            ValidateIdentitySnapshotStable(
+                beforeIdentitySnapshot,
+                afterIdentitySnapshot,
+                "参照解除");
+
+            result.IsSuccess =
+                true;
+
+            result.Message =
+                $"{result.ClearedReferenceCount} 件の参照を解除しました。";
+
+            return result;
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(
+                exception);
+
+            if (!string.IsNullOrEmpty(
+                backupDirectory))
+            {
+                if (contentsRoot != null)
+                {
+                    PrefabUtility.UnloadPrefabContents(
+                        contentsRoot);
+
+                    contentsRoot =
+                        null;
+                }
+
+                RestoreBackup(
+                    sourcePath,
+                    backupDirectory);
+            }
+
+            AssetDatabase.Refresh();
+
+            result.AfterGuid =
+                AssetDatabase.AssetPathToGUID(
+                    sourcePath);
+
+            result.IsSuccess =
+                false;
+
+            result.Message =
+                "参照の解除に失敗しました。"
+                + " 元Prefabはバックアップから復元しています。"
+                + $"\n\n{exception.Message}";
+
+            return result;
+        }
+        finally
+        {
+            if (contentsRoot != null)
+            {
+                PrefabUtility.UnloadPrefabContents(
+                    contentsRoot);
+            }
+
+            EditorUtility.ClearProgressBar();
+        }
+    }
+
+    /// <summary>
+    /// Prefab階層内の重複兄弟名を再帰的に連番化します。
+    /// </summary>
+    /// <param name="root">Prefab Root。</param>
+    /// <param name="fixedGroupCount">修正した重複グループ数。</param>
+    /// <param name="renamedGameObjectCount">リネームしたGameObject数。</param>
+    private static void RenameDuplicateSiblingNames(
+        Transform root,
+        ref int fixedGroupCount,
+        ref int renamedGameObjectCount)
+    {
+        Transform[] parents =
+            root.GetComponentsInChildren<Transform>(true);
+
+        for (int parentIndex = 0;
+            parentIndex < parents.Length;
+            parentIndex++)
+        {
+            Transform parent =
+                parents[parentIndex];
+
+            Dictionary<string, List<Transform>> groups =
+                new Dictionary<string, List<Transform>>(
+                    StringComparer.Ordinal);
+
+            HashSet<string> reservedNames =
+                new HashSet<string>(
+                    StringComparer.Ordinal);
+
+            for (int childIndex = 0;
+                childIndex < parent.childCount;
+                childIndex++)
+            {
+                Transform child =
+                    parent.GetChild(childIndex);
+
+                string childName =
+                    child.name;
+
+                reservedNames.Add(
+                    childName);
+
+                if (!groups.TryGetValue(
+                    childName,
+                    out List<Transform> group))
+                {
+                    group =
+                        new List<Transform>();
+
+                    groups.Add(
+                        childName,
+                        group);
+                }
+
+                group.Add(
+                    child);
+            }
+
+            foreach (
+                KeyValuePair<string, List<Transform>> pair
+                in groups)
+            {
+                List<Transform> duplicateGroup =
+                    pair.Value;
+
+                if (duplicateGroup.Count <= 1)
+                {
+                    continue;
+                }
+
+                fixedGroupCount++;
+
+                /*
+                 * 重複グループの元名称はすべて変更するため、
+                 * 元名称自体は予約対象から外します。
+                 * それ以外の既存兄弟名は保持し、衝突する番号を飛ばします。
+                 */
+                reservedNames.Remove(
+                    pair.Key);
+
+                int sequenceNumber =
+                    1;
+
+                duplicateGroup.Sort(
+                    (left, right) =>
+                        left.GetSiblingIndex()
+                            .CompareTo(
+                                right.GetSiblingIndex()));
+
+                for (int duplicateIndex = 0;
+                    duplicateIndex < duplicateGroup.Count;
+                    duplicateIndex++)
+                {
+                    string newName;
+
+                    do
+                    {
+                        newName =
+                            $"{pair.Key}{sequenceNumber}";
+
+                        sequenceNumber++;
+                    }
+                    while (reservedNames.Contains(
+                        newName));
+
+                    Transform target =
+                        duplicateGroup[duplicateIndex];
+
+                    target.name =
+                        newName;
+
+                    reservedNames.Add(
+                        newName);
+
+                    renamedGameObjectCount++;
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// GUIDを維持して既存PrefabをBase PrefabのVariantへ変換します。
     /// </summary>
     /// <param name="sourcePrefab">移行元Prefab。</param>
@@ -293,8 +974,9 @@ internal static class PrefabVariantMigrationUtilityEditor
             CaptureIdentitySnapshot(sourcePrefab);
 
         string backupDirectory = string.Empty;
+        string temporaryVariantPath = string.Empty;
         bool baseCreated = false;
-        bool sourceSaved = false;
+        bool sourceReplaced = false;
 
         try
         {
@@ -330,27 +1012,40 @@ internal static class PrefabVariantMigrationUtilityEditor
 
             EditorUtility.DisplayProgressBar(
                 "Prefab Variant Migration",
-                "既存PrefabをVariantへ変換しています...",
-                0.55f);
+                "一時Variant Prefabを作成しています...",
+                0.5f);
 
-            // 以降の処理で例外が発生した場合は、保存有無にかかわらず元Prefabを復元する
-            sourceSaved = true;
+            temporaryVariantPath =
+                CreateTemporaryVariantPath(
+                    sourcePath);
 
-            ConvertSourceToVariant(
+            CreateTemporaryVariantAsset(
                 sourcePrefab,
-                sourcePath,
+                temporaryVariantPath,
                 basePrefab,
                 includedIndexPaths);
 
-            AssetDatabase.SaveAssets();
-            AssetDatabase.ImportAsset(
-                sourcePath,
-                ImportAssetOptions.ForceUpdate);
+            ValidateTemporaryVariant(
+                temporaryVariantPath,
+                basePrefabPath);
+
+            EditorUtility.DisplayProgressBar(
+                "Prefab Variant Migration",
+                "元PrefabのGUIDを維持してVariant内容へ置換しています...",
+                0.68f);
+
+            // ファイル置換後のImport失敗も復元対象にするため、
+            // 置換処理へ入る直前からロールバック対象として扱う
+            sourceReplaced = true;
+
+            ReplaceSourcePrefabContents(
+                temporaryVariantPath,
+                sourcePath);
 
             EditorUtility.DisplayProgressBar(
                 "Prefab Variant Migration",
                 "GUIDと内部参照を検証しています...",
-                0.8f);
+                0.82f);
 
             result.AfterGuid = AssetDatabase.AssetPathToGUID(sourcePath);
 
@@ -394,23 +1089,31 @@ internal static class PrefabVariantMigrationUtilityEditor
                 "Prefab Variantへの移行が完了しました。"
                 + " GUIDは維持されています。";
 
+            if (result.ChangedLocalIdCount > 0
+                || result.MissingIdentityCount > 0)
+            {
+                result.Message +=
+                    "\n一部の内部Local File IDが変化しています。"
+                    + " 既存Prefab InstanceのOverrideと外部参照を確認してください。";
+            }
+
             return result;
         }
         catch (Exception exception)
         {
             Debug.LogException(exception);
 
-            if (sourceSaved && !string.IsNullOrEmpty(backupDirectory))
+            if (sourceReplaced && !string.IsNullOrEmpty(backupDirectory))
             {
                 RestoreBackup(sourcePath, backupDirectory);
             }
 
-            if (baseCreated && AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(basePrefabPath) != null)
+            if (baseCreated
+                && AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(
+                    basePrefabPath) != null)
             {
                 AssetDatabase.DeleteAsset(basePrefabPath);
             }
-
-            AssetDatabase.Refresh();
 
             result.AfterGuid = AssetDatabase.AssetPathToGUID(sourcePath);
             result.IsSuccess = false;
@@ -423,6 +1126,9 @@ internal static class PrefabVariantMigrationUtilityEditor
         }
         finally
         {
+            DeleteTemporaryVariant(
+                temporaryVariantPath);
+
             EditorUtility.ClearProgressBar();
         }
     }
@@ -593,6 +1299,117 @@ internal static class PrefabVariantMigrationUtilityEditor
                 "Regular Prefabのみ対応しています",
                 $"現在のPrefab Typeは {prefabType} です。初版ではRegular Prefabのみ変換対象です。");
         }
+    }
+
+    /// <summary>
+    /// 移行元Prefabを参照しているScene・Prefabを検出します。
+    /// </summary>
+    /// <param name="sourcePath">移行元PrefabのAsset Path。</param>
+    /// <param name="result">解析結果。</param>
+    private static void ValidateDependentAssets(
+        string sourcePath,
+        AnalysisResult result)
+    {
+        if (string.IsNullOrEmpty(sourcePath))
+        {
+            return;
+        }
+
+        const int DISPLAY_PATH_LIMIT = 6;
+
+        string[] assetPaths =
+            AssetDatabase.GetAllAssetPaths();
+
+        List<string> dependentPaths =
+            new List<string>();
+
+        for (int i = 0; i < assetPaths.Length; i++)
+        {
+            string assetPath =
+                assetPaths[i];
+
+            if (string.Equals(
+                assetPath,
+                sourcePath,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            bool isPrefab =
+                assetPath.EndsWith(
+                    ".prefab",
+                    StringComparison.OrdinalIgnoreCase);
+
+            bool isScene =
+                assetPath.EndsWith(
+                    ".unity",
+                    StringComparison.OrdinalIgnoreCase);
+
+            if (!isPrefab && !isScene)
+            {
+                continue;
+            }
+
+            string[] dependencies =
+                AssetDatabase.GetDependencies(
+                    assetPath,
+                    true);
+
+            for (int dependencyIndex = 0;
+                dependencyIndex < dependencies.Length;
+                dependencyIndex++)
+            {
+                if (!string.Equals(
+                    dependencies[dependencyIndex],
+                    sourcePath,
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                dependentPaths.Add(
+                    assetPath);
+
+                break;
+            }
+        }
+
+        result.DependentPrefabOrSceneCount =
+            dependentPaths.Count;
+
+        if (dependentPaths.Count <= 0)
+        {
+            return;
+        }
+
+        int displayCount =
+            Mathf.Min(
+                DISPLAY_PATH_LIMIT,
+                dependentPaths.Count);
+
+        string message =
+            $"{dependentPaths.Count} 個のScene/Prefabが移行元Prefabを参照しています。\n"
+            + "Regular PrefabからVariantへの構造変更では内部Local File IDが変化する場合があり、"
+            + "既存Prefab InstanceのOverrideに影響する可能性があります。\n\n";
+
+        for (int i = 0; i < displayCount; i++)
+        {
+            message +=
+                $"・{dependentPaths[i]}\n";
+        }
+
+        if (dependentPaths.Count > displayCount)
+        {
+            message +=
+                $"・ほか {dependentPaths.Count - displayCount} 件";
+        }
+
+        AddIssue(
+            result,
+            IssueSeverity.WARNING,
+            "移行元Prefabを参照しているScene/Prefabがあります",
+            message);
     }
 
     /// <summary>
@@ -770,7 +1587,7 @@ internal static class PrefabVariantMigrationUtilityEditor
         {
             Transform parent = transforms[i];
             Dictionary<string, int> nameCounts =
-                new Dictionary<string, int>();
+                new Dictionary<string, int>(StringComparer.Ordinal);
 
             for (int childIndex = 0; childIndex < parent.childCount; childIndex++)
             {
@@ -792,12 +1609,16 @@ internal static class PrefabVariantMigrationUtilityEditor
                     continue;
                 }
 
+                result.DuplicateSiblingNameGroupCount++;
+                result.DuplicateSiblingGameObjectCount += pair.Value;
+
                 AddIssue(
                     result,
                     IssueSeverity.ERROR,
                     "同一階層に同名GameObjectがあります",
                     $"'{GetDisplayPath(parent, root)}' 配下の '{pair.Key}' が {pair.Value} 個あります。"
-                    + " ByHierarchyによる安全な対応付けのため、兄弟GameObject名を一意にしてください。");
+                    + " ByHierarchyによる安全な対応付けのため、兄弟GameObject名を一意にしてください。"
+                    + " 事前検証タブの「重複名を自動修正」で連番化できます。");
             }
         }
     }
@@ -917,13 +1738,15 @@ internal static class PrefabVariantMigrationUtilityEditor
                     continue;
                 }
 
+                result.InvalidBaseToVariantReferenceCount++;
+
                 AddIssue(
                     result,
                     IssueSeverity.ERROR,
                     "BaseからVariant専用Objectを参照しています",
                     $"'{GetDisplayPath(owner, root)}' の {component.GetType().Name}.{property.propertyPath} が "
                     + $"Variant側の '{GetDisplayPath(referencedTransform, root)}' を参照しています。"
-                    + " Base PrefabからはVariant専用Objectを参照できないため、構造を見直してください。");
+                    + " Base Prefabへ保持できない参照です。事前検証タブの参照解除機能でNone(null)へ変更できます。");
             }
         }
     }
@@ -1039,11 +1862,11 @@ internal static class PrefabVariantMigrationUtilityEditor
     }
 
     /// <summary>
-    /// 元PrefabをBase PrefabのVariantへ変換して同一パスへ保存します。
+    /// 移行元Prefabから一時Variant Prefabを作成します。
     /// </summary>
-    private static void ConvertSourceToVariant(
+    private static void CreateTemporaryVariantAsset(
         GameObject sourcePrefab,
-        string sourcePath,
+        string temporaryVariantPath,
         GameObject basePrefab,
         HashSet<string> includedIndexPaths)
     {
@@ -1097,14 +1920,18 @@ internal static class PrefabVariantMigrationUtilityEditor
             bool success;
             PrefabUtility.SaveAsPrefabAsset(
                 workingRoot,
-                sourcePath,
+                temporaryVariantPath,
                 out success);
 
             if (!success)
             {
                 throw new InvalidOperationException(
-                    "既存PrefabへのVariant上書き保存に失敗しました。Consoleも確認してください。");
+                    "一時Variant Prefabの保存に失敗しました。Consoleも確認してください。");
             }
+
+            AssetDatabase.ImportAsset(
+                temporaryVariantPath,
+                ImportAssetOptions.ForceUpdate);
         }
         finally
         {
@@ -1115,6 +1942,157 @@ internal static class PrefabVariantMigrationUtilityEditor
 
             EditorSceneManager.ClosePreviewScene(previewScene);
         }
+    }
+
+    /// <summary>
+    /// 一時Variant Prefabの保存先を作成します。
+    /// </summary>
+    /// <param name="sourcePath">移行元PrefabのAsset Path。</param>
+    /// <returns>一時Variant PrefabのAsset Path。</returns>
+    private static string CreateTemporaryVariantPath(
+        string sourcePath)
+    {
+        string sourceDirectory =
+            Path.GetDirectoryName(sourcePath)?.Replace('\\', '/');
+
+        if (string.IsNullOrEmpty(sourceDirectory))
+        {
+            throw new InvalidOperationException(
+                "移行元Prefabのフォルダを取得できませんでした。");
+        }
+
+        string sourceName =
+            Path.GetFileNameWithoutExtension(sourcePath);
+
+        string candidatePath =
+            $"{sourceDirectory}/__{sourceName}_VariantMigrationTemp.prefab";
+
+        return AssetDatabase.GenerateUniqueAssetPath(
+            candidatePath);
+    }
+
+    /// <summary>
+    /// 作成した一時PrefabがBaseを継承するVariantか確認します。
+    /// </summary>
+    /// <param name="temporaryVariantPath">一時Variant PrefabのAsset Path。</param>
+    /// <param name="basePrefabPath">Base PrefabのAsset Path。</param>
+    private static void ValidateTemporaryVariant(
+        string temporaryVariantPath,
+        string basePrefabPath)
+    {
+        GameObject temporaryVariant =
+            AssetDatabase.LoadAssetAtPath<GameObject>(
+                temporaryVariantPath);
+
+        if (temporaryVariant == null)
+        {
+            throw new InvalidOperationException(
+                "作成した一時Variant Prefabを読み込めませんでした。");
+        }
+
+        if (PrefabUtility.GetPrefabAssetType(temporaryVariant)
+            != PrefabAssetType.Variant)
+        {
+            throw new InvalidOperationException(
+                "一時PrefabがVariantとして認識されませんでした。");
+        }
+
+        UnityEngine.Object source =
+            PrefabUtility.GetCorrespondingObjectFromSource(
+                temporaryVariant);
+
+        string actualBasePath =
+            AssetDatabase.GetAssetPath(source);
+
+        if (!string.Equals(
+            actualBasePath,
+            basePrefabPath,
+            StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "一時Variant Prefabが指定したBase Prefabを継承していません。");
+        }
+    }
+
+    /// <summary>
+    /// 元Prefabの.metaを維持したままPrefab本体を一時Variantの内容へ置換します。
+    /// </summary>
+    /// <param name="temporaryVariantPath">一時Variant PrefabのAsset Path。</param>
+    /// <param name="sourcePath">元PrefabのAsset Path。</param>
+    private static void ReplaceSourcePrefabContents(
+        string temporaryVariantPath,
+        string sourcePath)
+    {
+        string projectRoot =
+            Directory.GetParent(Application.dataPath)?.FullName;
+
+        if (string.IsNullOrEmpty(projectRoot))
+        {
+            throw new InvalidOperationException(
+                "Unity ProjectのRootパスを取得できませんでした。");
+        }
+
+        string temporaryAbsolutePath =
+            Path.GetFullPath(
+                Path.Combine(
+                    projectRoot,
+                    temporaryVariantPath));
+
+        string sourceAbsolutePath =
+            Path.GetFullPath(
+                Path.Combine(
+                    projectRoot,
+                    sourcePath));
+
+        if (!File.Exists(temporaryAbsolutePath))
+        {
+            throw new FileNotFoundException(
+                "一時Variant Prefabファイルが見つかりません。",
+                temporaryAbsolutePath);
+        }
+
+        if (!File.Exists(sourceAbsolutePath))
+        {
+            throw new FileNotFoundException(
+                "移行元Prefabファイルが見つかりません。",
+                sourceAbsolutePath);
+        }
+
+        /*
+         * Unityは既存Regular PrefabのRootをPrefab Instanceへ
+         * 直接置き換える保存を禁止しています。
+         * そのため一時Variantを別Assetとして正常生成した後、
+         * 元Prefabの.metaには触れず.prefab本体だけを置換します。
+         */
+        FileUtil.ReplaceFile(
+            temporaryAbsolutePath,
+            sourceAbsolutePath);
+
+        AssetDatabase.ImportAsset(
+            sourcePath,
+            ImportAssetOptions.ForceUpdate);
+    }
+
+    /// <summary>
+    /// 一時Variant Prefabを削除します。
+    /// </summary>
+    /// <param name="temporaryVariantPath">削除するAsset Path。</param>
+    private static void DeleteTemporaryVariant(
+        string temporaryVariantPath)
+    {
+        if (string.IsNullOrEmpty(temporaryVariantPath))
+        {
+            return;
+        }
+
+        if (AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(
+            temporaryVariantPath) == null)
+        {
+            return;
+        }
+
+        AssetDatabase.DeleteAsset(
+            temporaryVariantPath);
     }
 
     /// <summary>
@@ -1340,6 +2318,124 @@ internal static class PrefabVariantMigrationUtilityEditor
         AssetDatabase.ImportAsset(
             sourcePath,
             ImportAssetOptions.ForceUpdate);
+    }
+
+    /// <summary>
+    /// 名前変更の影響を受けないIndex PathでLocal File IDを収集します。
+    /// </summary>
+    /// <param name="prefabRoot">Prefab Root。</param>
+    /// <returns>Object識別情報。</returns>
+    private static ObjectIdentitySnapshot CaptureIndexIdentitySnapshot(
+        GameObject prefabRoot)
+    {
+        ObjectIdentitySnapshot snapshot =
+            new ObjectIdentitySnapshot();
+
+        Transform root =
+            prefabRoot.transform;
+
+        Transform[] transforms =
+            root.GetComponentsInChildren<Transform>(true);
+
+        for (int i = 0;
+            i < transforms.Length;
+            i++)
+        {
+            Transform current =
+                transforms[i];
+
+            string indexPath =
+                GetIndexPath(
+                    current,
+                    root);
+
+            TryAddIdentity(
+                snapshot,
+                $"GO:{indexPath}",
+                current.gameObject);
+
+            Component[] components =
+                current.GetComponents<Component>();
+
+            Dictionary<Type, int> typeIndices =
+                new Dictionary<Type, int>();
+
+            for (int componentIndex = 0;
+                componentIndex < components.Length;
+                componentIndex++)
+            {
+                Component component =
+                    components[componentIndex];
+
+                if (component == null)
+                {
+                    continue;
+                }
+
+                Type type =
+                    component.GetType();
+
+                if (!typeIndices.TryGetValue(
+                    type,
+                    out int typeIndex))
+                {
+                    typeIndex =
+                        0;
+                }
+
+                typeIndices[type] =
+                    typeIndex + 1;
+
+                TryAddIdentity(
+                    snapshot,
+                    $"COMP:{indexPath}:{type.AssemblyQualifiedName}:{typeIndex}",
+                    component);
+            }
+        }
+
+        return snapshot;
+    }
+
+    /// <summary>
+    /// Prefab編集前後でLocal File IDが維持されているか検証します。
+    /// </summary>
+    /// <param name="before">変更前Snapshot。</param>
+    /// <param name="after">変更後Snapshot。</param>
+    private static void ValidateIdentitySnapshotStable(
+        ObjectIdentitySnapshot before,
+        ObjectIdentitySnapshot after,
+        string operationName = "変更")
+    {
+        if (before.Identities.Count !=
+            after.Identities.Count)
+        {
+            throw new InvalidOperationException(
+                $"{operationName}前後でPrefab内部Object数が変化しました。");
+        }
+
+        foreach (
+            KeyValuePair<string, ObjectIdentity> pair
+            in before.Identities)
+        {
+            if (!after.Identities.TryGetValue(
+                pair.Key,
+                out ObjectIdentity afterIdentity))
+            {
+                throw new InvalidOperationException(
+                    $"{operationName}後に内部Object '{pair.Key}' を確認できませんでした。");
+            }
+
+            if (!string.Equals(
+                pair.Value.Guid,
+                afterIdentity.Guid,
+                StringComparison.Ordinal)
+                || pair.Value.LocalId !=
+                    afterIdentity.LocalId)
+            {
+                throw new InvalidOperationException(
+                    $"{operationName}により内部Object '{pair.Key}' のGUIDまたはLocal File IDが変化しました。");
+            }
+        }
     }
 
     /// <summary>
