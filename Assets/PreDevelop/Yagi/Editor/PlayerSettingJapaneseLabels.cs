@@ -139,18 +139,25 @@ public static class PlayerSettingJapaneseLabels
     public static string GetLabel(SerializedProperty property)
     {
         if (Regex.IsMatch(property.displayName, "[ぁ-んァ-ヶ一-龯]")) return property.displayName;
-        if (EXACT_LABELS.TryGetValue(property.name, out string exact)) return exact;
-        if (property.name.StartsWith("data[", StringComparison.Ordinal))
+        return GetLabel(property.name);
+    }
+
+    /// <summary>実行時プロパティやフィールド名をチェッカー用の日本語名に変換します。</summary>
+    /// <returns>日本語の項目名。</returns>
+    public static string GetLabel(string rawName)
+    {
+        if (EXACT_LABELS.TryGetValue(rawName, out string exact)) return exact;
+        if (rawName.StartsWith("data[", StringComparison.Ordinal))
         {
-            string indexText = property.name.Substring(5).TrimEnd(']');
+            string indexText = rawName.Substring(5).TrimEnd(']');
             return int.TryParse(indexText, out int index) ? $"要素 {index + 1}" : "要素";
         }
 
-        string name = property.name.StartsWith("m_", StringComparison.Ordinal)
-            ? property.name.Substring(2)
-            : property.name;
+        string name = rawName.StartsWith("m_", StringComparison.Ordinal)
+            ? rawName.Substring(2)
+            : rawName;
         MatchCollection parts = Regex.Matches(name, "[A-Z]+(?=[A-Z][a-z]|$)|[A-Z]?[a-z]+|[0-9]+");
-        if (parts.Count == 0) return property.displayName;
+        if (parts.Count == 0) return rawName;
         string label = string.Empty;
         foreach (Match part in parts)
             label += WORDS.TryGetValue(part.Value, out string japanese) ? japanese : part.Value;
