@@ -17,7 +17,7 @@ public class BabySpiderElectricBlastExploding : StateBase<BabySpider>
     protected override void OnStartState()
     {
         // c‚èŠÔ‚Ì‰Šú‰»
-        m_explodeTime = Owner.Parameter.ExplodeTime;
+        m_explodeTime = Owner.Parameter.ElectricExplodeTime;
 
         // UŒ‚”»’è‚Ì—LŒø‰»
         Owner.AttackHitbox.EnableHitbox();

@@ -21,7 +21,7 @@ public class BabySpiderElectricBlastCountingDown : StateBase<BabySpider>
         m_playerTransform = Owner.GetPlayerTransform();
 
         // カウントダウンの初期化
-        m_countDown = Owner.Parameter.ExplodeCountTime;
+        m_countDown = Owner.Parameter.ElectricExplodeCountTime;
     }
 
     /// <summary>
@@ -48,17 +48,40 @@ public class BabySpiderElectricBlastCountingDown : StateBase<BabySpider>
             Machine.ChangeState<BabySpiderElectricBlastExploding>();
         }
 
+        // プレイヤーの方向を向く --------------------------------------------------
+
+        // 自身のTransformを取得
+        Transform transform = Owner.transform;
+
+        // 目標地点の計算
+        Vector3 targetPosition = m_playerTransform.position;
+        targetPosition.y = transform.position.y;
+
+        // プレイヤーの方向を向く
+        Vector3 direction = targetPosition - transform.position;
+        // プレイヤーとの距離が近すぎない場合
+        if (direction.sqrMagnitude > 0.0001f)
+        {
+            // 目標の向きへ少しだけ回転する
+            Quaternion targetRotation = Quaternion.LookRotation(direction);
+            transform.rotation = Quaternion.RotateTowards(
+                transform.rotation,
+                targetRotation,
+                Owner.Parameter.ElectricTurnSpeed * deltaTime
+            );
+        }
+
         // 範囲外にいるか ----------------------------------------------------------
 
         // 距離の2乗を求める
         float sqrDistance =
             (
-                m_playerTransform.position -
-                Owner.transform.position
+                targetPosition -
+                transform.position
             ).sqrMagnitude;
 
         // 範囲の2乗と比較
-        float range = Owner.Parameter.ChaseRange;
+        float range = Owner.Parameter.ElectricChaseRange;
         if (sqrDistance >= range * range)
         {
             // 追跡状態に遷移する

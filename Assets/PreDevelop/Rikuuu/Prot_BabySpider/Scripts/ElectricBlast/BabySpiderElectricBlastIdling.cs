@@ -39,7 +39,7 @@ public class BabySpiderElectricBlastIdling : StateBase<BabySpider>
             ).sqrMagnitude;
 
         // ”ÍˆÍ‚Ì2æ‚Æ”äŠr
-        float range = Owner.Parameter.ChaseRange;
+        float range = Owner.Parameter.ElectricChaseRange;
         if(sqrDistance <= range * range)
         {
             // ’ÇÕó‘Ô‚É‘JˆÚ‚·‚é

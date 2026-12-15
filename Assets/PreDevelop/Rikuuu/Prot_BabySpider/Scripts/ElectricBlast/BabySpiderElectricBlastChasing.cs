@@ -51,7 +51,7 @@ public class BabySpiderElectricBlastChasing : StateBase<BabySpider>
             transform.rotation = Quaternion.RotateTowards(
                 transform.rotation, 
                 targetRotation,
-                Owner.Parameter.TurnSpeed * deltaTime
+                Owner.Parameter.ElectricTurnSpeed * deltaTime
             );
         }
 
@@ -59,7 +59,7 @@ public class BabySpiderElectricBlastChasing : StateBase<BabySpider>
         transform.position = Vector3.MoveTowards(
             transform.position, 
             targetPosition, 
-            Owner.Parameter.MoveSpeed * deltaTime
+            Owner.Parameter.ElectricMoveSpeed * deltaTime
         );
 
         // îÕàÕì‡Ç…ì¸Ç¡ÇƒÇ¢ÇÈÇ© ------------------------------------------------------
@@ -72,7 +72,7 @@ public class BabySpiderElectricBlastChasing : StateBase<BabySpider>
             ).sqrMagnitude;
 
         // îÕàÕÇÃ2èÊÇ∆î‰är
-        float range = Owner.Parameter.ExplodeRange;
+        float range = Owner.Parameter.ElectricExplodeRange;
         if (sqrDistance <= range * range)
         {
             // í«ê’èÛë‘Ç…ëJà⁄Ç∑ÇÈ

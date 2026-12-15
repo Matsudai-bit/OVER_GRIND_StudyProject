@@ -1,3 +1,4 @@
+using Unity.VisualScripting;
 using UnityEngine;
 
 enum BabySpiderType
@@ -23,12 +24,19 @@ public class BabySpider : MonoBehaviour
     [Header("攻撃判定")]
     [SerializeField]
     // 攻撃判定
-    public AttackHitbox AttackHitbox;
+    private AttackHitbox m_attackHitboxPrefab;
+    [SerializeField]
+    // 攻撃判定
+    private AttackHitbox m_chargedWaterHitboxPrefab;
 
     [Header("子グモタイプ")]
     [SerializeField]
     // 子グモタイプ
     BabySpiderType m_type;
+
+    // 生成した攻撃判定
+    public AttackHitbox AttackHitbox { get; private set; }
+    public AttackHitbox ChargedAttackHitbox { get; private set; }
 
     // ステートマシーン
     private StateMachine<BabySpider> m_stateMachine;
@@ -37,29 +45,52 @@ public class BabySpider : MonoBehaviour
     {
         // ステートマシーンの初期化
         m_stateMachine = new StateMachine<BabySpider>(this);
+
+        // 攻撃判定の生成
+        AttackHitbox = Instantiate(m_attackHitboxPrefab, transform);
+        // 攻撃判定の無効化
+        AttackHitbox.DisableHitbox();
+        // 攻撃判定の範囲を設定
+        Transform attackTransform = AttackHitbox.GetComponent<Transform>();
+
+        // 初期ステート・パラメータの決定
         switch (m_type)
         {
             case BabySpiderType.ELECTRIC_BLAST:
-                // 初期ステートの決定
                 m_stateMachine.ChangeState<BabySpiderElectricBlastIdling>();
+                attackTransform.localScale =
+                    Vector3.one * Parameter.ElectricExplodeAttackRange;
                 break;
 
             case BabySpiderType.CHARGED_WATER_BLAST:
+                m_stateMachine.ChangeState<BabySpiderChargedWaterBlastIdling>();
+                attackTransform.localScale =
+                    Vector3.one * Parameter.LiquidExplodeAttackRange;
+
+                // 電液攻撃判定の生成
+                ChargedAttackHitbox = Instantiate(
+                    m_chargedWaterHitboxPrefab, 
+                    transform
+                );
+                // 電液攻撃判定の無効化
+                ChargedAttackHitbox.DisableHitbox();
+                // 電液攻撃判定の座標を調整
+                Vector3 chargeAttackHitboxPosition = transform.position;
+                chargeAttackHitboxPosition.y -= 0.75f;
+                ChargedAttackHitbox.transform.position = 
+                    chargeAttackHitboxPosition;
+
                 break;
 
             case BabySpiderType.DISCHARGE:
+                m_stateMachine.ChangeState<BabySpiderDischarging>();
+                attackTransform.localScale =
+                    Vector3.one * Parameter.DischargeExplodeAttackRange;
                 break;
 
             default:
                 break;
         }
-
-        // 攻撃判定の無効化
-        AttackHitbox.DisableHitbox();
-        // 攻撃判定の範囲を設定
-        Transform attackTransform = AttackHitbox.GetComponent<Transform>();
-        attackTransform.localScale = 
-            Vector3.one * Parameter.ExplodeAttackRange;
     }
 
     private void Update()
