@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -9,8 +8,35 @@ public sealed class PlayerDebugLiveWindow : EditorWindow
     private const string DEFAULT_PREFAB_PATH = "Assets/Develop/Program/Prefabs/InGame/Actor/PlayerRoot.prefab";
     private const double REPAINT_INTERVAL = 0.1d;
     private const double SOURCE_REFRESH_INTERVAL = 2d;
+    private static readonly PlayerDebugMetric[] STATE_METRICS =
+        { PlayerDebugMetric.STATE, PlayerDebugMetric.GROUND_STATE };
+    private static readonly PlayerDebugMetric[] MOVE_METRICS =
+    {
+        PlayerDebugMetric.HORIZONTAL_SPEED, PlayerDebugMetric.VERTICAL_SPEED,
+        PlayerDebugMetric.TOTAL_SPEED, PlayerDebugMetric.MAX_MOVE_SPEED,
+        PlayerDebugMetric.SPEED_TO_LIMIT_RATE, PlayerDebugMetric.BRAKING,
+        PlayerDebugMetric.GROUND_SLOPE, PlayerDebugMetric.POSITION
+    };
+    private static readonly PlayerDebugMetric[] CHARGE_METRICS =
+    {
+        PlayerDebugMetric.CHARGE_RATE, PlayerDebugMetric.BOOST_REMAINING_RATE,
+        PlayerDebugMetric.CHARGE_MOVE_SPEED_MULTIPLIER, PlayerDebugMetric.BOOST_RANK,
+        PlayerDebugMetric.RANK_INITIAL_SPEED, PlayerDebugMetric.RANK_STABLE_SPEED,
+        PlayerDebugMetric.RANK_SPEED_MULTIPLIER
+    };
+    private static readonly PlayerDebugMetric[] ATTACK_METRICS =
+    {
+        PlayerDebugMetric.RANK_ATTACK_RATE, PlayerDebugMetric.RANK_ATTACK_MULTIPLIER,
+        PlayerDebugMetric.ATTACK_HIT_RATE, PlayerDebugMetric.ATTACK_DAMAGE
+    };
+    private static readonly PlayerDebugMetric[] OTHER_METRICS =
+    {
+        PlayerDebugMetric.HEALTH, PlayerDebugMetric.INVINCIBLE,
+        PlayerDebugMetric.INPUT_DEVICE, PlayerDebugMetric.CAMERA_SENSITIVITY
+    };
 
-    private readonly PlayerDebugLiveSourceCatalog m_catalog = new();
+    private readonly CharacterDebugLiveSourceCatalog m_catalog = new(
+        "Assets/Develop/Program/Scripts/Runtime/Gameplay/Characters/Player/", "Player");
     private GameObject m_prefab;
     private PlayerRootController m_runtimeRoot;
     private PlayerStatusProvider m_status;
@@ -33,27 +59,6 @@ public sealed class PlayerDebugLiveWindow : EditorWindow
     public static void Open()
     {
         GetWindow<PlayerDebugLiveWindow>("Player実行時データ").Show();
-    }
-
-    /// <summary>以前の項目設定メニューからも同じウィンドウを開きます。</summary>
-    [MenuItem("Tools/Yagi/Playerデバッグ表示/表示項目を選ぶ")]
-    public static void OpenSelection() => Open();
-
-    /// <summary>以前のON/OFFメニューから更新を切り替えます。</summary>
-    [MenuItem("Tools/Yagi/Playerデバッグ表示/表示を切り替える")]
-    public static void Toggle()
-    {
-        PlayerDebugLivePreferences.Visible = !PlayerDebugLivePreferences.Visible;
-        Open();
-    }
-
-    /// <summary>ON/OFFメニューのチェック状態を更新します。</summary>
-    [MenuItem("Tools/Yagi/Playerデバッグ表示/表示を切り替える", true)]
-    private static bool ValidateToggle()
-    {
-        Menu.SetChecked("Tools/Yagi/Playerデバッグ表示/表示を切り替える",
-            PlayerDebugLivePreferences.Visible);
-        return true;
     }
 
     /// <summary>PrefabとEditorイベントを初期化します。</summary>
@@ -117,14 +122,15 @@ public sealed class PlayerDebugLiveWindow : EditorWindow
     /// <summary>設定の選択欄と実行時の値を描画します。</summary>
     private void OnGUI()
     {
-        EditorGUILayout.LabelField("Player実行時データ", EditorStyles.boldLabel);
+        CharacterDebugLiveGui.DrawHeader("Player 実行時データ",
+            "左で項目を選択 → Play中の値を右で確認", CharacterDebugLiveGui.STATE_COLOR);
         using (new EditorGUILayout.HorizontalScope())
         {
-            bool visible = EditorGUILayout.ToggleLeft("表示 ON / OFF", PlayerDebugLivePreferences.Visible,
-                GUILayout.Width(125));
+            bool visible = EditorGUILayout.ToggleLeft("数値を表示", PlayerDebugLivePreferences.Visible,
+                GUILayout.Width(100));
             if (visible != PlayerDebugLivePreferences.Visible)
                 PlayerDebugLivePreferences.Visible = visible;
-            GameObject selected = (GameObject)EditorGUILayout.ObjectField("選択候補のPrefab", m_prefab,
+            GameObject selected = (GameObject)EditorGUILayout.ObjectField("確認するPrefab", m_prefab,
                 typeof(GameObject), false);
             if (selected != m_prefab)
             {
@@ -136,14 +142,16 @@ public sealed class PlayerDebugLiveWindow : EditorWindow
 
         string statusText = !EditorApplication.isPlaying ? "Play開始待ち" :
             m_runtimeRoot == null ? "Playerを探しています" : "更新中: " + m_runtimeRoot.name;
-        EditorGUILayout.LabelField(statusText, EditorStyles.miniLabel);
+        CharacterDebugLiveGui.DrawStatus(statusText,
+            EditorApplication.isPlaying && m_runtimeRoot != null, EditorApplication.isPlaying && m_runtimeRoot == null);
         using (new EditorGUILayout.HorizontalScope())
         {
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox, GUILayout.Width(Mathf.Min(330f, position.width * 0.44f))))
             {
-                EditorGUILayout.LabelField("表示する数値を選ぶ", EditorStyles.boldLabel);
-                m_search = EditorGUILayout.TextField("検索", m_search);
-                if (GUILayout.Button("初期項目に戻す", GUILayout.Width(115)))
+                EditorGUILayout.LabelField("① 見たい項目を選ぶ", EditorStyles.boldLabel);
+                EditorGUILayout.HelpBox("チェックした項目が右側に表示されます。Scriptやデータの数値は下の見出しを開いて選べます。", MessageType.None);
+                m_search = EditorGUILayout.TextField("項目を探す", m_search);
+                if (GUILayout.Button("選択を初期状態に戻す", GUILayout.Width(155)))
                     PlayerDebugLivePreferences.ResetItems();
                 m_pickerScroll = EditorGUILayout.BeginScrollView(m_pickerScroll);
                 DrawMetricChoices();
@@ -152,7 +160,8 @@ public sealed class PlayerDebugLiveWindow : EditorWindow
             }
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
-                EditorGUILayout.LabelField("現在の値", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField("② 現在の値を確認する", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField("「—」は参照先がない、または初期化前の値です。", EditorStyles.wordWrappedMiniLabel);
                 m_valuesScroll = EditorGUILayout.BeginScrollView(m_valuesScroll);
                 DrawLiveValues();
                 EditorGUILayout.EndScrollView();
@@ -163,13 +172,28 @@ public sealed class PlayerDebugLiveWindow : EditorWindow
     /// <summary>ゲームで意味のある計算済み指標を選択できるようにします。</summary>
     private void DrawMetricChoices()
     {
-        EditorGUILayout.LabelField("よく使う指標", EditorStyles.boldLabel);
-        foreach (PlayerDebugMetric metric in Enum.GetValues(typeof(PlayerDebugMetric)))
+        DrawMetricChoiceGroup("状態", CharacterDebugLiveGui.STATE_COLOR, STATE_METRICS);
+        DrawMetricChoiceGroup("移動・速度", CharacterDebugLiveGui.MOVE_COLOR, MOVE_METRICS);
+        DrawMetricChoiceGroup("チャージ・ブースト", CharacterDebugLiveGui.CHARGE_COLOR, CHARGE_METRICS);
+        DrawMetricChoiceGroup("攻撃", CharacterDebugLiveGui.ATTACK_COLOR, ATTACK_METRICS);
+        DrawMetricChoiceGroup("体力・その他", CharacterDebugLiveGui.HEALTH_COLOR, OTHER_METRICS);
+    }
+
+    /// <summary>項目の用途ごとに選択欄をまとめます。</summary>
+    private void DrawMetricChoiceGroup(string title, Color color, PlayerDebugMetric[] metrics)
+    {
+        bool hasMatch = false;
+        foreach (PlayerDebugMetric metric in metrics)
+            if (Matches(PlayerDebugLivePreferences.GetLabel(metric))) hasMatch = true;
+        if (!hasMatch) return;
+        CharacterDebugLiveGui.DrawSection(title, color);
+        foreach (PlayerDebugMetric metric in metrics)
         {
             string label = PlayerDebugLivePreferences.GetLabel(metric);
             if (!Matches(label)) continue;
             bool enabled = PlayerDebugLivePreferences.IsEnabled(metric);
-            bool selected = EditorGUILayout.ToggleLeft(label, enabled);
+            bool selected = EditorGUILayout.ToggleLeft(
+                new GUIContent(label, PlayerDebugLivePreferences.GetDescription(metric)), enabled);
             if (selected != enabled) PlayerDebugLivePreferences.SetEnabled(metric, selected);
         }
     }
@@ -185,19 +209,20 @@ public sealed class PlayerDebugLiveWindow : EditorWindow
     private void DrawCustomGroup(string group, ref bool expanded)
     {
         int count = 0;
-        foreach (PlayerDebugLiveSourceCatalog.NumericEntry entry in m_catalog.Entries)
+        foreach (CharacterDebugLiveSourceCatalog.NumericEntry entry in m_catalog.Entries)
             if (entry.Group == group) count++;
-        EditorGUILayout.Space(9);
-        expanded = EditorGUILayout.Foldout(expanded, $"{group}（{count}件）", true);
+        string title = group == "PlayerのScript" ? "コンポーネント内の数値" : "参照データ内の数値";
+        expanded = CharacterDebugLiveGui.DrawFoldoutSection(expanded, $"{title}（{count}件）",
+            CharacterDebugLiveGui.SOURCE_COLOR);
         if (!expanded && string.IsNullOrWhiteSpace(m_search)) return;
         string lastSource = null;
-        foreach (PlayerDebugLiveSourceCatalog.NumericEntry entry in m_catalog.Entries)
+        foreach (CharacterDebugLiveSourceCatalog.NumericEntry entry in m_catalog.Entries)
         {
             if (entry.Group != group) continue;
             if (!Matches(entry.Label) && !Matches(entry.Source) && !Matches(entry.FieldPath)) continue;
             if (entry.Source != lastSource)
             {
-                EditorGUILayout.LabelField(entry.Source, EditorStyles.miniBoldLabel);
+                CharacterDebugLiveGui.DrawSource(entry.Source);
                 lastSource = entry.Source;
             }
             bool enabled = PlayerDebugLivePreferences.IsCustomEnabled(entry.Id);
@@ -224,35 +249,71 @@ public sealed class PlayerDebugLiveWindow : EditorWindow
             EditorGUILayout.HelpBox("シーン内のPlayerRootControllerを探しています。", MessageType.Warning);
             return;
         }
-
-        EditorGUILayout.LabelField("よく使う指標", EditorStyles.boldLabel);
+        bool hasSelection = false;
         foreach (PlayerDebugMetric metric in Enum.GetValues(typeof(PlayerDebugMetric)))
+            if (PlayerDebugLivePreferences.IsEnabled(metric)) hasSelection = true;
+        foreach (CharacterDebugLiveSourceCatalog.NumericEntry entry in m_catalog.Entries)
+            if (PlayerDebugLivePreferences.IsCustomEnabled(entry.Id)) hasSelection = true;
+        if (!hasSelection)
         {
-            if (!PlayerDebugLivePreferences.IsEnabled(metric)) continue;
-            DrawValue(PlayerDebugLivePreferences.GetLabel(metric), ReadMetric(metric), null);
+            EditorGUILayout.HelpBox("左側で表示したい項目にチェックを入れてください。", MessageType.Info);
+            return;
         }
 
+        DrawMetricValueGroup("状態", CharacterDebugLiveGui.STATE_COLOR, STATE_METRICS);
+        DrawMetricValueGroup("移動・速度", CharacterDebugLiveGui.MOVE_COLOR, MOVE_METRICS);
+        DrawMetricValueGroup("チャージ・ブースト", CharacterDebugLiveGui.CHARGE_COLOR, CHARGE_METRICS);
+        DrawMetricValueGroup("攻撃", CharacterDebugLiveGui.ATTACK_COLOR, ATTACK_METRICS);
+        DrawMetricValueGroup("体力・その他", CharacterDebugLiveGui.HEALTH_COLOR, OTHER_METRICS);
+
         string lastSource = null;
-        foreach (PlayerDebugLiveSourceCatalog.NumericEntry entry in m_catalog.Entries)
+        foreach (CharacterDebugLiveSourceCatalog.NumericEntry entry in m_catalog.Entries)
         {
             if (!PlayerDebugLivePreferences.IsCustomEnabled(entry.Id)) continue;
             if (entry.Source != lastSource)
             {
-                EditorGUILayout.Space(7);
-                EditorGUILayout.LabelField(entry.Source, EditorStyles.boldLabel);
+                CharacterDebugLiveGui.DrawSection(entry.Source, CharacterDebugLiveGui.SOURCE_COLOR);
                 lastSource = entry.Source;
             }
-            DrawValue(entry.Label, entry.Read(), entry.FieldPath);
+            CharacterDebugLiveGui.DrawValue(entry.Label, entry.Read(), entry.FieldPath);
         }
     }
 
-    /// <summary>日本語名と現在値を左右に並べて描画します。</summary>
-    private static void DrawValue(string label, string value, string tooltip)
+    /// <summary>選択済みの主要指標を色付きの区分に表示します。</summary>
+    private void DrawMetricValueGroup(string title, Color color, PlayerDebugMetric[] metrics)
     {
-        using (new EditorGUILayout.HorizontalScope())
+        bool hasSelected = false;
+        foreach (PlayerDebugMetric metric in metrics)
+            if (PlayerDebugLivePreferences.IsEnabled(metric)) hasSelected = true;
+        if (!hasSelected) return;
+        CharacterDebugLiveGui.DrawSection(title, color);
+        foreach (PlayerDebugMetric metric in metrics)
+            if (PlayerDebugLivePreferences.IsEnabled(metric))
+            {
+                if (metric == PlayerDebugMetric.ATTACK_DAMAGE)
+                {
+                    DrawAttackDamageRows();
+                    continue;
+                }
+                CharacterDebugLiveGui.DrawValue(PlayerDebugLivePreferences.GetLabel(metric),
+                    ReadMetric(metric), PlayerDebugLivePreferences.GetDescription(metric));
+            }
+    }
+
+    /// <summary>攻撃判定の名前と現在ダメージを1件ずつ表示します。</summary>
+    private void DrawAttackDamageRows()
+    {
+        if (m_hitboxes == null || m_hitboxes.Length == 0)
         {
-            EditorGUILayout.LabelField(new GUIContent(label, tooltip), GUILayout.MinWidth(155f));
-            GUILayout.Label(value, EditorStyles.boldLabel, GUILayout.MinWidth(95f));
+            CharacterDebugLiveGui.DrawValue("攻撃判定ダメージ", "判定なし");
+            return;
+        }
+        for (int index = 0; index < m_hitboxes.Length; index++)
+        {
+            AttackHitbox hitbox = m_hitboxes[index];
+            if (hitbox == null) continue;
+            CharacterDebugLiveGui.DrawValue($"攻撃判定 {index + 1}（{hitbox.name}）",
+                $"{hitbox.CurrentDamage} ダメージ", PlayerDebugLivePreferences.GetDescription(PlayerDebugMetric.ATTACK_DAMAGE));
         }
     }
 
@@ -303,7 +364,6 @@ public sealed class PlayerDebugLiveWindow : EditorWindow
             PlayerDebugMetric.ATTACK_HIT_RATE => m_attack != null
                 ? $"{m_attack.GetHitsPerSecond(gauge != null ? Mathf.Max(gauge.SuspendedBoostGaugeRate, gauge.ChargingRate) : 0f):F1} Hit/秒"
                 : "—",
-            PlayerDebugMetric.ATTACK_DAMAGE => GetDamageText(),
             PlayerDebugMetric.HEALTH => m_health != null && m_health.IsInitialized
                 ? $"{m_health.CurrentHealth} / {m_health.MaxHealth}" : "—",
             PlayerDebugMetric.INVINCIBLE => m_stateMachine != null ? YesNo(m_stateMachine.IsInvincible) : "—",
@@ -315,16 +375,6 @@ public sealed class PlayerDebugLiveWindow : EditorWindow
                 ? $"{m_dynamicParameters.CameraSensitivity:F2}" : "—",
             _ => "—"
         };
-    }
-
-    /// <summary>各攻撃判定の現在ダメージを列挙します。</summary>
-    private string GetDamageText()
-    {
-        if (m_hitboxes == null || m_hitboxes.Length == 0) return "攻撃判定なし";
-        List<string> values = new List<string>();
-        foreach (AttackHitbox hitbox in m_hitboxes)
-            if (hitbox != null) values.Add($"{hitbox.name}: {hitbox.CurrentDamage}");
-        return values.Count > 0 ? string.Join(" / ", values) : "攻撃判定なし";
     }
 
     /// <summary>主要な状態フラグを日本語へ変換します。</summary>

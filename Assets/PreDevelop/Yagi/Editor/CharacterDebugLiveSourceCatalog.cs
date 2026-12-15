@@ -6,14 +6,24 @@ using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-/// <summary>Playerと参照先ScriptableObjectから選択可能な数値を収集します。</summary>
-public sealed class PlayerDebugLiveSourceCatalog
+/// <summary>キャラクターと参照先ScriptableObjectから選択可能な数値を収集します。</summary>
+public sealed class CharacterDebugLiveSourceCatalog
 {
-    private const string PLAYER_SCRIPT_PATH = "Assets/Develop/Program/Scripts/Runtime/Gameplay/Characters/Player/";
     private const int MAX_ASSET_DEPTH = 6;
+    private readonly string m_scriptPath;
+    private readonly string m_rootLabel;
+    private readonly string m_componentGroup;
     private readonly List<NumericEntry> m_entries = new();
     private readonly HashSet<string> m_ids = new();
     private readonly HashSet<ScriptableObject> m_visitedAssets = new();
+
+    /// <summary>対象のScript配置と表示名を指定します。</summary>
+    public CharacterDebugLiveSourceCatalog(string scriptPath, string rootLabel)
+    {
+        m_scriptPath = scriptPath;
+        m_rootLabel = rootLabel;
+        m_componentGroup = rootLabel + "のScript";
+    }
 
     /// <summary>数値の出所と読み取り処理です。</summary>
     public sealed class NumericEntry
@@ -29,18 +39,18 @@ public sealed class PlayerDebugLiveSourceCatalog
     /// <summary>収集した数値の一覧です。</summary>
     public IReadOnlyList<NumericEntry> Entries => m_entries;
 
-    /// <summary>指定したPlayer配下から数値を再収集します。</summary>
-    public void Rebuild(GameObject playerRoot)
+    /// <summary>指定したPrefabまたは実行中オブジェクトから数値を再収集します。</summary>
+    public void Rebuild(GameObject characterRoot)
     {
         m_entries.Clear();
         m_ids.Clear();
         m_visitedAssets.Clear();
-        if (playerRoot == null) return;
+        if (characterRoot == null) return;
 
-        foreach (MonoBehaviour component in playerRoot.GetComponentsInChildren<MonoBehaviour>(true))
+        foreach (MonoBehaviour component in characterRoot.GetComponentsInChildren<MonoBehaviour>(true))
         {
-            if (component == null || !IsPlayerComponent(component)) continue;
-            string hierarchy = GetRelativePath(playerRoot.transform, component.transform);
+            if (component == null || !IsTargetComponent(component)) continue;
+            string hierarchy = GetRelativePath(characterRoot.transform, component.transform, m_rootLabel);
             MonoBehaviour[] sameType = component.GetComponents<MonoBehaviour>();
             int ordinal = 0;
             foreach (MonoBehaviour sibling in sameType)
@@ -50,7 +60,7 @@ public sealed class PlayerDebugLiveSourceCatalog
             }
             string sourceId = $"component|{hierarchy}|{component.GetType().FullName}|{ordinal}";
             string source = hierarchy + " / " + component.GetType().Name;
-            AddSource(component, sourceId, "PlayerのScript", source, 0);
+            AddSource(component, sourceId, m_componentGroup, source, 0);
         }
         m_entries.Sort((left, right) =>
         {
@@ -61,25 +71,25 @@ public sealed class PlayerDebugLiveSourceCatalog
         });
     }
 
-    /// <summary>Playerに関係するScriptだけを対象にします。</summary>
-    private static bool IsPlayerComponent(MonoBehaviour component)
+    /// <summary>対象キャラクターに関係するScriptだけを対象にします。</summary>
+    private bool IsTargetComponent(MonoBehaviour component)
     {
         if (component is Health || component is AttackHitbox || component is Hurtbox) return true;
         MonoScript script = MonoScript.FromMonoBehaviour(component);
-        return script != null && AssetDatabase.GetAssetPath(script).StartsWith(PLAYER_SCRIPT_PATH, StringComparison.Ordinal);
+        return script != null && AssetDatabase.GetAssetPath(script).StartsWith(m_scriptPath, StringComparison.Ordinal);
     }
 
     /// <summary>Prefab名が変わっても一致する階層名を返します。</summary>
-    private static string GetRelativePath(Transform root, Transform target)
+    private static string GetRelativePath(Transform root, Transform target, string rootLabel)
     {
-        if (target == root) return "Player";
+        if (target == root) return rootLabel;
         string path = GetSegmentName(target);
         while (target.parent != null && target.parent != root)
         {
             target = target.parent;
             path = GetSegmentName(target) + "/" + path;
         }
-        return "Player/" + path;
+        return rootLabel + "/" + path;
     }
 
     /// <summary>同名の兄弟GameObjectを区別できる階層名を返します。</summary>

@@ -95,6 +95,28 @@ public static class PlayerDebugLivePreferences
         };
     }
 
+    /// <summary>項目の意味と単位を短く説明します。</summary>
+    public static string GetDescription(PlayerDebugMetric metric)
+    {
+        return metric switch
+        {
+            PlayerDebugMetric.STATE => "PlayerStatusProviderが公開する状態フラグから主要な状態を表示します。",
+            PlayerDebugMetric.HORIZONTAL_SPEED => "実際に移動している水平速度です。単位はm/sです。",
+            PlayerDebugMetric.VERTICAL_SPEED => "上昇・落下方向の速度です。単位はm/sです。",
+            PlayerDebugMetric.MAX_MOVE_SPEED => "PlayerMotorが現在使用している移動速度の上限です。",
+            PlayerDebugMetric.SPEED_TO_LIMIT_RATE => "水平速度 ÷ 現在の速度上限。100%で上限速度です。",
+            PlayerDebugMetric.CHARGE_RATE => "チャージ中に蓄積している割合です。0～100%で表示します。",
+            PlayerDebugMetric.BOOST_REMAINING_RATE => "ブースト中または中断中に残っているゲージ割合です。",
+            PlayerDebugMetric.CHARGE_MOVE_SPEED_MULTIPLIER => "移動しながらチャージするときに使用する速度倍率です。",
+            PlayerDebugMetric.BOOST_RANK => "現在のチャージ量またはゲージ残量から決まるランクです。",
+            PlayerDebugMetric.RANK_SPEED_MULTIPLIER => "選択ランクの巡航速度上限 ÷ ランク0の巡航速度上限です。",
+            PlayerDebugMetric.RANK_ATTACK_MULTIPLIER => "選択ランクのヒット数/秒 ÷ ランク0のヒット数/秒です。",
+            PlayerDebugMetric.ATTACK_DAMAGE => "攻撃判定ごとの現在ダメージです。対象側のダメージ倍率は含みません。",
+            PlayerDebugMetric.HEALTH => "Healthコンポーネントの現在HP / 最大HPです。",
+            _ => "Play中の現在値を表示します。必要な項目だけチェックしてください。"
+        };
+    }
+
     /// <summary>最初から表示する項目を決めます。</summary>
     /// <returns>初期表示項目ならtrue、それ以外はfalse。</returns>
     private static bool IsEnabledByDefault(PlayerDebugMetric metric)

@@ -131,7 +131,23 @@ public static class PlayerSettingJapaneseLabels
         { "reader", "読込" }, { "right", "右" }, { "rumble", "振動" },
         { "sequence", "順序" }, { "sequential", "連続" }, { "shoe", "シューズ" },
         { "spline", "曲線" }, { "state", "状態" }, { "status", "状態" },
-        { "table", "一覧" }, { "transform", "位置・回転" }
+        { "table", "一覧" }, { "transform", "位置・回転" },
+        { "animator", "アニメーター" }, { "behavior", "行動" }, { "bool", "真偽値" },
+        { "boss", "Boss" }, { "broken", "破壊済み" }, { "clip", "クリップ" },
+        { "collider", "当たり判定" }, { "control", "制御" }, { "core", "コア" },
+        { "decal", "デカール" }, { "decision", "判断" }, { "definitions", "定義" },
+        { "destruction", "破壊" }, { "draw", "描画" }, { "drop", "落下" },
+        { "emissive", "発光" }, { "final", "最終" }, { "fire", "発射" },
+        { "footprint", "接地範囲" }, { "gameplay", "ゲーム進行" }, { "gizmo", "ギズモ" },
+        { "hitbox", "攻撃判定" }, { "id", "識別子" }, { "ids", "識別子" },
+        { "int", "整数" }, { "mesh", "メッシュ" }, { "missile", "ミサイル" },
+        { "navigation", "移動経路" }, { "object", "オブジェクト" }, { "objective", "達成条件" },
+        { "oil", "オイル" }, { "parent", "親" }, { "parts", "部位" },
+        { "phase", "フェーズ" }, { "point", "地点" }, { "points", "地点" },
+        { "property", "プロパティ" }, { "qte", "QTE" }, { "references", "参照" },
+        { "registry", "登録一覧" }, { "request", "要求" }, { "root", "Root" },
+        { "route", "経路" }, { "shared", "共有" }, { "sound", "音声" },
+        { "trigger", "トリガー" }, { "type", "種類" }, { "visual", "表示" }
     };
 
     /// <summary>既に日本語のInspector名を優先し、それ以外をチェッカー専用の日本語名に変換します。</summary>
