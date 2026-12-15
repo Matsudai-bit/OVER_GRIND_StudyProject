@@ -5,9 +5,6 @@ using UnityEngine;
 /// </summary>
 public sealed class PlayerRailJumpingState : StateBase<PlayerStateMachineComponent>
 {
-    // 攻撃開始可能な最低速度
-    private const float ATTACK_SPEED_EPSILON = 0.01f;
-
     // ダッシュ終了判定に使用する距離の許容値
     private const float DASH_DISTANCE_EPSILON = 0.001f;
 
@@ -94,6 +91,7 @@ public sealed class PlayerRailJumpingState : StateBase<PlayerStateMachineCompone
     private float m_dashElapsedTime;
 
     private EffectHandle m_hitEffectHandle;
+    private bool m_hasDamagedTarget;
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
     // 発射時の速度
@@ -208,6 +206,11 @@ public sealed class PlayerRailJumpingState : StateBase<PlayerStateMachineCompone
 
         TryStartAirAttack();
 
+        if (TryTransitionToKickback())
+        {
+            return;
+        }
+
         if (m_airAttack.IsActive &&
             !m_airAttack.UpdateAttack(deltaTime))
         {
@@ -215,7 +218,9 @@ public sealed class PlayerRailJumpingState : StateBase<PlayerStateMachineCompone
                 resumeRailJumpAudio: true);
         }
 
-        if (Owner.AttackController.IsHittingAnyTarget())
+        if (m_airAttack.IsActive &&
+            m_hasDamagedTarget &&
+            Owner.AttackController.IsHittingAnyTarget())
         {
             if (!m_hitEffectHandle.IsValid)
                 m_hitEffectHandle = Owner.EffectEmitter.Play(EffectId.PLAYER_ATTACK_NORMAL_L);
@@ -440,7 +445,8 @@ public sealed class PlayerRailJumpingState : StateBase<PlayerStateMachineCompone
         if (m_hasStartedAttackWhileHeld ||
             m_airAttack.IsActive ||
             Owner.Monitor.IsGrounded ||
-            !Owner.InputReader.IsAttackHeld)
+            !Owner.InputReader.IsAttackHeld ||
+            !PlayerContinuousAttack.CanReachFirstHitTick(Owner, true))
         {
             return;
         }
@@ -451,11 +457,33 @@ public sealed class PlayerRailJumpingState : StateBase<PlayerStateMachineCompone
         Owner.AnimationPresenter.StopJumpAnimation();
 
         m_hasStartedAttackWhileHeld = true;
+        m_hasDamagedTarget = false;
+        Owner.AttackController.ContinuousAttackHit += HandleContinuousAttackHit;
 
         // レールジャンプ音から攻撃音へ
         // START付きでクロスフェードします。
         m_airAttack.StartAttack(
             PlayerAudioActionID.RAIL_JUMPING);
+    }
+
+    /// <summary>レールジャンプ後のブースト空中攻撃からキックバックへ移ります。</summary>
+    /// <returns>true：遷移を要求。false：発動条件を満たさない。</returns>
+    private bool TryTransitionToKickback()
+    {
+        bool hasJumpPress = Owner.InputReader.ConsumeJumpPress();
+        PlayerKickbackController kickback = Owner.GetComponent<PlayerKickbackController>();
+        if (!hasJumpPress || !m_airAttack.IsBoostAttack || m_sourceRail == null ||
+            kickback == null || !kickback.IsConfigured ||
+            Owner.InputReader.MoveInput.y > -kickback.BackwardInputThreshold ||
+            Owner.VGaugePlaceModel.GaugeRate < kickback.RequiredGaugeRate)
+        {
+            return false;
+        }
+
+        m_isTransitionPending = true;
+        Machine.ChangeState<PlayerKickbackState>(
+            m_sourceRail, m_path.Direction, m_path.Speed);
+        return true;
     }
 
     /// <summary>
@@ -807,6 +835,8 @@ public sealed class PlayerRailJumpingState : StateBase<PlayerStateMachineCompone
     private void StopAirAttack(
         bool resumeRailJumpAudio)
     {
+        Owner.AttackController.ContinuousAttackHit -= HandleContinuousAttackHit;
+        m_hasDamagedTarget = false;
         if (m_airAttack == null || !m_airAttack.IsActive)
         {
             return;
@@ -833,6 +863,13 @@ public sealed class PlayerRailJumpingState : StateBase<PlayerStateMachineCompone
 
         Owner.AnimationPresenter.ResumeAirborneAnimation(
             PlayerJumpAnimationType.RAIL);
+    }
+
+    /// <summary>実際にダメージが通った空中攻撃を記録します。</summary>
+    /// <param name="target">ダメージを受けた対象。</param>
+    private void HandleContinuousAttackHit(IDamageable target)
+    {
+        m_hasDamagedTarget = true;
     }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
