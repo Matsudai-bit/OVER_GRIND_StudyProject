@@ -104,6 +104,7 @@ internal static class PrefabVariantMigrationUtilityEditor
         public bool IsSuccess;
         public string Message = string.Empty;
         public string BackupDirectory = string.Empty;
+        public string LogFilePath = string.Empty;
         public string BeforeGuid = string.Empty;
         public string AfterGuid = string.Empty;
         public int StableLocalIdCount;
@@ -121,6 +122,7 @@ internal static class PrefabVariantMigrationUtilityEditor
         public bool IsSuccess;
         public string Message = string.Empty;
         public string BackupDirectory = string.Empty;
+        public string LogFilePath = string.Empty;
         public string BeforeGuid = string.Empty;
         public string AfterGuid = string.Empty;
         public int RenamedGameObjectCount;
@@ -135,6 +137,7 @@ internal static class PrefabVariantMigrationUtilityEditor
         public bool IsSuccess;
         public string Message = string.Empty;
         public string BackupDirectory = string.Empty;
+        public string LogFilePath = string.Empty;
         public string BeforeGuid = string.Empty;
         public string AfterGuid = string.Empty;
         public int ClearedReferenceCount;
@@ -172,6 +175,12 @@ internal static class PrefabVariantMigrationUtilityEditor
         HashSet<string> includedIndexPaths)
     {
         AnalysisResult result = new AnalysisResult();
+
+        PrefabVariantMigrationLogEditor.Info(
+            "Analysis",
+            $"解析開始: Source='{AssetDatabase.GetAssetPath(sourcePrefab)}', "
+            + $"Base='{basePrefabPath}', "
+            + $"IncludedPathCount={includedIndexPaths?.Count ?? 0}");
 
         if (EditorApplication.isPlayingOrWillChangePlaymode)
         {
@@ -288,6 +297,49 @@ internal static class PrefabVariantMigrationUtilityEditor
                 "Base生成とVariant化を実行できる状態です。警告がある場合は内容を確認してください。");
         }
 
+        PrefabVariantMigrationLogEditor.Info(
+            "Analysis",
+            $"解析完了: Total={result.TotalGameObjectCount}, "
+            + $"Base={result.BaseGameObjectCount}, "
+            + $"Variant={result.VariantGameObjectCount}, "
+            + $"NestedPrefab={result.NestedPrefabCount}, "
+            + $"MissingScript={result.MissingScriptCount}, "
+            + $"DuplicateGroups={result.DuplicateSiblingNameGroupCount}, "
+            + $"InvalidReferences={result.InvalidBaseToVariantReferenceCount}, "
+            + $"DependentAssets={result.DependentPrefabOrSceneCount}");
+
+        for (int issueIndex = 0;
+            issueIndex < result.Issues.Count;
+            issueIndex++)
+        {
+            ValidationIssue issue =
+                result.Issues[issueIndex];
+
+            string issueMessage =
+                $"{issue.Title}: {issue.Message}";
+
+            switch (issue.Severity)
+            {
+                case IssueSeverity.WARNING:
+                    PrefabVariantMigrationLogEditor.Warning(
+                        "Validation",
+                        issueMessage);
+                    break;
+
+                case IssueSeverity.ERROR:
+                    PrefabVariantMigrationLogEditor.Error(
+                        "Validation",
+                        issueMessage);
+                    break;
+
+                default:
+                    PrefabVariantMigrationLogEditor.Info(
+                        "Validation",
+                        issueMessage);
+                    break;
+            }
+        }
+
         return result;
     }
 
@@ -332,6 +384,10 @@ internal static class PrefabVariantMigrationUtilityEditor
             return result;
         }
 
+        PrefabVariantMigrationLogEditor.Info(
+            "DuplicateNameFix",
+            $"重複名修正開始: Source='{sourcePath}'");
+
         result.BeforeGuid =
             AssetDatabase.AssetPathToGUID(sourcePath);
 
@@ -356,6 +412,10 @@ internal static class PrefabVariantMigrationUtilityEditor
 
             result.BackupDirectory =
                 backupDirectory;
+
+            PrefabVariantMigrationLogEditor.Info(
+                "Backup",
+                $"重複名修正バックアップ: '{backupDirectory}'");
 
             EditorUtility.DisplayProgressBar(
                 "Prefab Variant Migration",
@@ -447,11 +507,18 @@ internal static class PrefabVariantMigrationUtilityEditor
                 $"{result.FixedGroupCount} グループ、"
                 + $"{result.RenamedGameObjectCount} 個のGameObject名を修正しました。";
 
+            PrefabVariantMigrationLogEditor.Info(
+                "DuplicateNameFix",
+                $"完了: Groups={result.FixedGroupCount}, "
+                + $"Renamed={result.RenamedGameObjectCount}, "
+                + $"GUID='{result.AfterGuid}'");
+
             return result;
         }
         catch (Exception exception)
         {
             Debug.LogException(exception);
+            PrefabVariantMigrationLogEditor.WriteException(exception);
 
             if (!string.IsNullOrEmpty(
                 backupDirectory))
@@ -551,6 +618,11 @@ internal static class PrefabVariantMigrationUtilityEditor
             return result;
         }
 
+        PrefabVariantMigrationLogEditor.Info(
+            "ReferenceFix",
+            $"参照解除開始: Source='{sourcePath}', "
+            + $"IncludedPathCount={includedIndexPaths.Count}");
+
         result.BeforeGuid =
             AssetDatabase.AssetPathToGUID(sourcePath);
 
@@ -575,6 +647,10 @@ internal static class PrefabVariantMigrationUtilityEditor
 
             result.BackupDirectory =
                 backupDirectory;
+
+            PrefabVariantMigrationLogEditor.Info(
+                "Backup",
+                $"参照解除バックアップ: '{backupDirectory}'");
 
             EditorUtility.DisplayProgressBar(
                 "Prefab Variant Migration",
@@ -636,14 +712,31 @@ internal static class PrefabVariantMigrationUtilityEditor
                     enterChildren =
                         false;
 
-                    if (property.propertyType !=
+                    UnityEngine.Object reference =
+                        null;
+
+                    bool isExposedReference =
+                        false;
+
+                    if (property.propertyType ==
                         SerializedPropertyType.ObjectReference)
+                    {
+                        reference =
+                            property.objectReferenceValue;
+                    }
+                    else if (property.propertyType ==
+                        SerializedPropertyType.ExposedReference)
+                    {
+                        reference =
+                            property.exposedReferenceValue;
+
+                        isExposedReference =
+                            true;
+                    }
+                    else
                     {
                         continue;
                     }
-
-                    UnityEngine.Object reference =
-                        property.objectReferenceValue;
 
                     Transform referencedTransform =
                         GetReferencedTransform(reference);
@@ -664,8 +757,24 @@ internal static class PrefabVariantMigrationUtilityEditor
                         continue;
                     }
 
-                    property.objectReferenceValue =
-                        null;
+                    PrefabVariantMigrationLogEditor.Info(
+                        "ReferenceFix",
+                        $"Clear {(isExposedReference ? "ExposedReference" : "ObjectReference")}: "
+                        + $"Owner='{GetDisplayPath(owner, root)}', "
+                        + $"Component='{component.GetType().Name}', "
+                        + $"Property='{property.propertyPath}', "
+                        + $"Target='{GetDisplayPath(referencedTransform, root)}'");
+
+                    if (isExposedReference)
+                    {
+                        property.exposedReferenceValue =
+                            null;
+                    }
+                    else
+                    {
+                        property.objectReferenceValue =
+                            null;
+                    }
 
                     result.ClearedReferenceCount++;
 
@@ -768,11 +877,19 @@ internal static class PrefabVariantMigrationUtilityEditor
             result.Message =
                 $"{result.ClearedReferenceCount} 件の参照を解除しました。";
 
+            PrefabVariantMigrationLogEditor.Info(
+                "ReferenceFix",
+                $"完了: Cleared={result.ClearedReferenceCount}, "
+                + $"GUID='{result.AfterGuid}'");
+
             return result;
         }
         catch (Exception exception)
         {
             Debug.LogException(
+                exception);
+
+            PrefabVariantMigrationLogEditor.WriteException(
                 exception);
 
             if (!string.IsNullOrEmpty(
@@ -928,6 +1045,11 @@ internal static class PrefabVariantMigrationUtilityEditor
                     Transform target =
                         duplicateGroup[duplicateIndex];
 
+                    PrefabVariantMigrationLogEditor.Info(
+                        "DuplicateNameFix",
+                        $"Rename: Parent='{GetDisplayPath(parent, root)}', "
+                        + $"'{target.name}' -> '{newName}'");
+
                     target.name =
                         newName;
 
@@ -955,6 +1077,13 @@ internal static class PrefabVariantMigrationUtilityEditor
         HashSet<string> includedIndexPaths)
     {
         ConversionResult result = new ConversionResult();
+
+        PrefabVariantMigrationLogEditor.Info(
+            "Conversion",
+            $"変換開始: Source='{AssetDatabase.GetAssetPath(sourcePrefab)}', "
+            + $"Base='{basePrefabPath}', "
+            + $"BaseRoot='{baseRootName}', "
+            + $"IncludedPathCount={includedIndexPaths?.Count ?? 0}");
 
         AnalysisResult analysis =
             Analyze(sourcePrefab, basePrefabPath, includedIndexPaths);
@@ -988,6 +1117,10 @@ internal static class PrefabVariantMigrationUtilityEditor
             backupDirectory = CreateBackup(sourcePath);
             result.BackupDirectory = backupDirectory;
 
+            PrefabVariantMigrationLogEditor.Info(
+                "Backup",
+                $"バックアップ作成: '{backupDirectory}'");
+
             EditorUtility.DisplayProgressBar(
                 "Prefab Variant Migration",
                 "Base Prefabを作成しています...",
@@ -1000,6 +1133,10 @@ internal static class PrefabVariantMigrationUtilityEditor
                 includedIndexPaths);
 
             baseCreated = true;
+
+            PrefabVariantMigrationLogEditor.Info(
+                "Conversion",
+                $"Base Prefab作成完了: '{basePrefabPath}'");
 
             GameObject basePrefab =
                 AssetDatabase.LoadAssetAtPath<GameObject>(basePrefabPath);
@@ -1029,6 +1166,10 @@ internal static class PrefabVariantMigrationUtilityEditor
                 temporaryVariantPath,
                 basePrefabPath);
 
+            PrefabVariantMigrationLogEditor.Info(
+                "Conversion",
+                $"一時Variant検証完了: '{temporaryVariantPath}'");
+
             EditorUtility.DisplayProgressBar(
                 "Prefab Variant Migration",
                 "元PrefabのGUIDを維持してVariant内容へ置換しています...",
@@ -1041,6 +1182,10 @@ internal static class PrefabVariantMigrationUtilityEditor
             ReplaceSourcePrefabContents(
                 temporaryVariantPath,
                 sourcePath);
+
+            PrefabVariantMigrationLogEditor.Info(
+                "Conversion",
+                "元Prefabの.prefab本体を一時Variant内容へ置換しました。.metaは維持しています。");
 
             EditorUtility.DisplayProgressBar(
                 "Prefab Variant Migration",
@@ -1060,6 +1205,11 @@ internal static class PrefabVariantMigrationUtilityEditor
 
             result.ResultPrefabType =
                 PrefabUtility.GetPrefabAssetType(convertedPrefab);
+
+            PrefabVariantMigrationLogEditor.Info(
+                "Validation",
+                $"GUID Before='{result.BeforeGuid}', After='{result.AfterGuid}', "
+                + $"PrefabType='{result.ResultPrefabType}'");
 
             if (!string.Equals(
                 result.BeforeGuid,
@@ -1084,6 +1234,13 @@ internal static class PrefabVariantMigrationUtilityEditor
                 afterSnapshot,
                 result);
 
+            PrefabVariantMigrationLogEditor.Info(
+                "Identity",
+                $"Local File ID: Stable={result.StableLocalIdCount}, "
+                + $"Changed={result.ChangedLocalIdCount}, "
+                + $"Missing={result.MissingIdentityCount}, "
+                + $"Added={result.AddedIdentityCount}");
+
             result.IsSuccess = true;
             result.Message =
                 "Prefab Variantへの移行が完了しました。"
@@ -1097,11 +1254,16 @@ internal static class PrefabVariantMigrationUtilityEditor
                     + " 既存Prefab InstanceのOverrideと外部参照を確認してください。";
             }
 
+            PrefabVariantMigrationLogEditor.Info(
+                "Conversion",
+                result.Message);
+
             return result;
         }
         catch (Exception exception)
         {
             Debug.LogException(exception);
+            PrefabVariantMigrationLogEditor.WriteException(exception);
 
             if (sourceReplaced && !string.IsNullOrEmpty(backupDirectory))
             {
@@ -1863,6 +2025,7 @@ internal static class PrefabVariantMigrationUtilityEditor
 
     /// <summary>
     /// 移行元Prefabから一時Variant Prefabを作成します。
+    /// Base Prefab InstanceへVariant専用サブツリーをAdded Overrideとして復元します。
     /// </summary>
     private static void CreateTemporaryVariantAsset(
         GameObject sourcePrefab,
@@ -1870,47 +2033,88 @@ internal static class PrefabVariantMigrationUtilityEditor
         GameObject basePrefab,
         HashSet<string> includedIndexPaths)
     {
-        List<string> variantOnlyNamePaths =
-            CollectVariantOnlyNamePaths(sourcePrefab.transform, includedIndexPaths);
+        PrefabVariantMigrationLogEditor.Info(
+            "VariantBuild",
+            $"一時Variant生成開始: Temp='{temporaryVariantPath}', Base='{AssetDatabase.GetAssetPath(basePrefab)}'");
 
-        Scene previewScene = EditorSceneManager.NewPreviewScene();
-        GameObject workingRoot = null;
+        List<string> variantOnlyNamePaths =
+            CollectVariantOnlyNamePaths(
+                sourcePrefab.transform,
+                includedIndexPaths);
+
+        Scene previewScene =
+            EditorSceneManager.NewPreviewScene();
+
+        GameObject sourceRoot =
+            null;
+
+        GameObject workingRoot =
+            null;
 
         try
         {
-            workingRoot =
+            sourceRoot =
                 PrefabUtility.InstantiatePrefab(
                     sourcePrefab,
                     previewScene) as GameObject;
 
-            if (workingRoot == null)
+            if (sourceRoot == null)
             {
                 throw new InvalidOperationException(
                     "移行元Prefabの作業用Instanceを生成できませんでした。");
             }
 
-            // 外側のPrefab接続だけを解除し、Nested Prefab接続は維持する
+            workingRoot =
+                PrefabUtility.InstantiatePrefab(
+                    basePrefab,
+                    previewScene) as GameObject;
+
+            if (workingRoot == null)
+            {
+                throw new InvalidOperationException(
+                    "Base Prefabの作業用Instanceを生成できませんでした。");
+            }
+
+            /*
+             * 外側の移行元PrefabだけをUnpackします。
+             * PrefabUnpackMode.OutermostRootを使用することで、
+             * Variant側へ残すNested PrefabはPrefab接続とOverrideを維持したまま残します。
+             */
             PrefabUtility.UnpackPrefabInstance(
-                workingRoot,
+                sourceRoot,
                 PrefabUnpackMode.OutermostRoot,
                 InteractionMode.AutomatedAction);
 
-            ConvertToPrefabInstanceSettings settings =
-                new ConvertToPrefabInstanceSettings
-                {
-                    logInfo = true,
-                    objectMatchMode = ObjectMatchMode.ByHierarchy,
-                    changeRootNameToAssetName = false,
-                    gameObjectsNotMatchedBecomesOverride = true,
-                    componentsNotMatchedBecomesOverride = true,
-                    recordPropertyOverridesOfMatches = true
-                };
+            PrefabVariantMigrationLogEditor.Info(
+                "VariantBuild",
+                "移行元Prefabの外側RootのみUnpackしました。Nested Prefab接続は維持します。");
 
-            PrefabUtility.ConvertToPrefabInstance(
-                workingRoot,
-                basePrefab,
-                settings,
-                InteractionMode.AutomatedAction);
+            workingRoot.name =
+                sourceRoot.name;
+
+            PrefabUtility.RecordPrefabInstancePropertyModifications(
+                workingRoot);
+
+            List<GameObject> addedVariantRoots =
+                MoveVariantOnlySubtrees(
+                    sourceRoot,
+                    workingRoot,
+                    includedIndexPaths);
+
+            Dictionary<UnityEngine.Object, UnityEngine.Object>
+                sourceToWorkingObjectMap =
+                    CreateSourceToWorkingObjectMap(
+                        sourceRoot,
+                        workingRoot);
+
+            RemapVariantObjectReferences(
+                sourceRoot,
+                addedVariantRoots,
+                sourceToWorkingObjectMap);
+
+            ValidateNoSourceInstanceReferences(
+                sourceRoot,
+                addedVariantRoots);
 
             ValidateConvertedInstance(
                 workingRoot,
@@ -1918,6 +2122,7 @@ internal static class PrefabVariantMigrationUtilityEditor
                 variantOnlyNamePaths);
 
             bool success;
+
             PrefabUtility.SaveAsPrefabAsset(
                 workingRoot,
                 temporaryVariantPath,
@@ -1932,15 +2137,502 @@ internal static class PrefabVariantMigrationUtilityEditor
             AssetDatabase.ImportAsset(
                 temporaryVariantPath,
                 ImportAssetOptions.ForceUpdate);
+
+            PrefabVariantMigrationLogEditor.Info(
+                "VariantBuild",
+                $"一時Variant生成完了: '{temporaryVariantPath}'");
         }
         finally
         {
-            if (workingRoot != null)
+            if (sourceRoot != null)
             {
-                UnityEngine.Object.DestroyImmediate(workingRoot);
+                UnityEngine.Object.DestroyImmediate(
+                    sourceRoot);
             }
 
-            EditorSceneManager.ClosePreviewScene(previewScene);
+            if (workingRoot != null)
+            {
+                UnityEngine.Object.DestroyImmediate(
+                    workingRoot);
+            }
+
+            EditorSceneManager.ClosePreviewScene(
+                previewScene);
+        }
+    }
+
+    /// <summary>
+    /// Variant専用サブツリーをBase Prefab Instanceへ追加します。
+    /// </summary>
+    /// <param name="sourceRoot">移行元Prefab Instance。</param>
+    /// <param name="workingRoot">Base Prefab Instance。</param>
+    /// <param name="includedIndexPaths">Baseへ含めるIndex Path。</param>
+    /// <returns>追加したVariant専用サブツリーRoot。</returns>
+    private static List<GameObject> MoveVariantOnlySubtrees(
+        GameObject sourceRoot,
+        GameObject workingRoot,
+        HashSet<string> includedIndexPaths)
+    {
+        List<GameObject> sourceVariantRoots =
+            CollectVariantOnlySubtreeRoots(
+                sourceRoot.transform,
+                includedIndexPaths);
+
+        sourceVariantRoots.Sort(
+            (left, right) =>
+            {
+                string leftParentPath =
+                    GetNamePath(
+                        left.transform.parent,
+                        sourceRoot.transform);
+
+                string rightParentPath =
+                    GetNamePath(
+                        right.transform.parent,
+                        sourceRoot.transform);
+
+                int parentCompare =
+                    string.CompareOrdinal(
+                        leftParentPath,
+                        rightParentPath);
+
+                if (parentCompare != 0)
+                {
+                    return parentCompare;
+                }
+
+                return left.transform.GetSiblingIndex()
+                    .CompareTo(
+                        right.transform.GetSiblingIndex());
+            });
+
+        List<GameObject> addedRoots =
+            new List<GameObject>();
+
+        for (int i = 0;
+            i < sourceVariantRoots.Count;
+            i++)
+        {
+            GameObject sourceVariantRoot =
+                sourceVariantRoots[i];
+
+            Transform sourceParent =
+                sourceVariantRoot.transform.parent;
+
+            string sourceParentNamePath =
+                GetNamePath(
+                    sourceParent,
+                    sourceRoot.transform);
+
+            string sourceObjectPath =
+                GetNamePath(
+                    sourceVariantRoot.transform,
+                    sourceRoot.transform);
+
+            Transform targetParent =
+                FindByNamePath(
+                    workingRoot.transform,
+                    sourceParentNamePath);
+
+            if (targetParent == null)
+            {
+                throw new InvalidOperationException(
+                    $"Variant専用Object '{sourceObjectPath}' "
+                    + "の追加先をBase Prefab Instanceから取得できませんでした。");
+            }
+
+            int sourceSiblingIndex =
+                sourceVariantRoot.transform.GetSiblingIndex();
+
+            bool isNestedPrefab =
+                PrefabUtility.IsAnyPrefabInstanceRoot(
+                    sourceVariantRoot);
+
+            string nestedPrefabAssetPath =
+                isNestedPrefab
+                    ? PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(
+                        sourceVariantRoot)
+                    : string.Empty;
+
+            /*
+             * Cloneではなく元Object自体を移動します。
+             * これにより通常GameObjectはSerializedDataをそのまま保持し、
+             * Nested PrefabはPrefab接続・Property Override・内部参照を維持します。
+             */
+            sourceVariantRoot.transform.SetParent(
+                targetParent,
+                false);
+
+            sourceVariantRoot.transform.SetSiblingIndex(
+                sourceSiblingIndex);
+
+            addedRoots.Add(
+                sourceVariantRoot);
+
+            if (isNestedPrefab)
+            {
+                PrefabVariantMigrationLogEditor.Info(
+                    "VariantBuild",
+                    $"Nested Prefabを接続維持で移動: '{sourceObjectPath}' "
+                    + $"Asset='{nestedPrefabAssetPath}'");
+            }
+            else
+            {
+                PrefabVariantMigrationLogEditor.Info(
+                    "VariantBuild",
+                    $"Variant専用GameObjectを移動: '{sourceObjectPath}'");
+            }
+        }
+
+        return addedRoots;
+    }
+
+    /// <summary>
+    /// 移行元Instance内ObjectとVariant作業Instance内Objectの対応表を作成します。
+    /// </summary>
+    private static Dictionary<UnityEngine.Object, UnityEngine.Object>
+        CreateSourceToWorkingObjectMap(
+            GameObject sourceRoot,
+            GameObject workingRoot)
+    {
+        Dictionary<UnityEngine.Object, UnityEngine.Object> objectMap =
+            new Dictionary<UnityEngine.Object, UnityEngine.Object>();
+
+        Transform[] sourceTransforms =
+            sourceRoot.GetComponentsInChildren<Transform>(true);
+
+        for (int i = 0;
+            i < sourceTransforms.Length;
+            i++)
+        {
+            Transform sourceTransform =
+                sourceTransforms[i];
+
+            string namePath =
+                GetNamePath(
+                    sourceTransform,
+                    sourceRoot.transform);
+
+            Transform targetTransform =
+                FindByNamePath(
+                    workingRoot.transform,
+                    namePath);
+
+            if (targetTransform == null)
+            {
+                throw new InvalidOperationException(
+                    $"移行元Object '{GetDisplayPath(sourceTransform, sourceRoot.transform)}' "
+                    + "に対応するVariant側Objectを取得できませんでした。");
+            }
+
+            objectMap[sourceTransform.gameObject] =
+                targetTransform.gameObject;
+
+            objectMap[sourceTransform] =
+                targetTransform;
+
+            MapComponentsByTypeOccurrence(
+                sourceTransform,
+                targetTransform,
+                objectMap);
+        }
+
+        return objectMap;
+    }
+
+    /// <summary>
+    /// 同一GameObject上のComponentを型と同型Component内の順序で対応付けます。
+    /// </summary>
+    private static void MapComponentsByTypeOccurrence(
+        Transform sourceTransform,
+        Transform targetTransform,
+        Dictionary<UnityEngine.Object, UnityEngine.Object> objectMap)
+    {
+        Component[] sourceComponents =
+            sourceTransform.GetComponents<Component>();
+
+        Component[] targetComponents =
+            targetTransform.GetComponents<Component>();
+
+        Dictionary<Type, int> sourceTypeIndices =
+            new Dictionary<Type, int>();
+
+        for (int i = 0;
+            i < sourceComponents.Length;
+            i++)
+        {
+            Component sourceComponent =
+                sourceComponents[i];
+
+            if (sourceComponent == null)
+            {
+                continue;
+            }
+
+            Type componentType =
+                sourceComponent.GetType();
+
+            if (!sourceTypeIndices.TryGetValue(
+                componentType,
+                out int typeOccurrenceIndex))
+            {
+                typeOccurrenceIndex =
+                    0;
+            }
+
+            sourceTypeIndices[componentType] =
+                typeOccurrenceIndex + 1;
+
+            Component targetComponent =
+                FindComponentByTypeOccurrence(
+                    targetComponents,
+                    componentType,
+                    typeOccurrenceIndex);
+
+            if (targetComponent == null)
+            {
+                throw new InvalidOperationException(
+                    $"'{GetDisplayPath(sourceTransform, sourceTransform.root)}' の "
+                    + $"{componentType.Name}({typeOccurrenceIndex}) に対応するComponentを取得できませんでした。");
+            }
+
+            objectMap[sourceComponent] =
+                targetComponent;
+        }
+    }
+
+    /// <summary>
+    /// 指定型のN番目のComponentを取得します。
+    /// </summary>
+    private static Component FindComponentByTypeOccurrence(
+        Component[] components,
+        Type componentType,
+        int typeOccurrenceIndex)
+    {
+        int currentOccurrenceIndex =
+            0;
+
+        for (int i = 0;
+            i < components.Length;
+            i++)
+        {
+            Component component =
+                components[i];
+
+            if (component == null
+                || component.GetType() != componentType)
+            {
+                continue;
+            }
+
+            if (currentOccurrenceIndex ==
+                typeOccurrenceIndex)
+            {
+                return component;
+            }
+
+            currentOccurrenceIndex++;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Variant専用Object内の参照を移行元InstanceからVariant作業Instanceへ差し替えます。
+    /// </summary>
+    private static void RemapVariantObjectReferences(
+        GameObject sourceRoot,
+        List<GameObject> addedVariantRoots,
+        Dictionary<UnityEngine.Object, UnityEngine.Object> sourceToWorkingObjectMap)
+    {
+        for (int rootIndex = 0;
+            rootIndex < addedVariantRoots.Count;
+            rootIndex++)
+        {
+            Component[] components =
+                addedVariantRoots[rootIndex]
+                    .GetComponentsInChildren<Component>(true);
+
+            for (int componentIndex = 0;
+                componentIndex < components.Length;
+                componentIndex++)
+            {
+                Component component =
+                    components[componentIndex];
+
+                if (component == null
+                    || component is Transform)
+                {
+                    continue;
+                }
+
+                SerializedObject serializedObject =
+                    new SerializedObject(
+                        component);
+
+                SerializedProperty property =
+                    serializedObject.GetIterator();
+
+                bool enterChildren =
+                    true;
+
+                bool changed =
+                    false;
+
+                while (property.Next(enterChildren))
+                {
+                    enterChildren =
+                        false;
+
+                    if (property.propertyType ==
+                        SerializedPropertyType.ObjectReference)
+                    {
+                        UnityEngine.Object reference =
+                            property.objectReferenceValue;
+
+                        if (reference != null
+                            && sourceToWorkingObjectMap.TryGetValue(
+                                reference,
+                                out UnityEngine.Object mappedObjectReference))
+                        {
+                            PrefabVariantMigrationLogEditor.Info(
+                                "ReferenceRemap",
+                                $"{component.name}/{property.propertyPath}: "
+                                + $"'{reference.name}' -> '{mappedObjectReference.name}'");
+
+                            property.objectReferenceValue =
+                                mappedObjectReference;
+
+                            changed =
+                                true;
+                        }
+
+                        continue;
+                    }
+
+                    if (property.propertyType ==
+                        SerializedPropertyType.ExposedReference)
+                    {
+                        UnityEngine.Object reference =
+                            property.exposedReferenceValue;
+
+                        if (reference != null
+                            && sourceToWorkingObjectMap.TryGetValue(
+                                reference,
+                                out UnityEngine.Object mappedExposedReference))
+                        {
+                            PrefabVariantMigrationLogEditor.Info(
+                                "ReferenceRemap",
+                                $"{component.name}/{property.propertyPath} (Exposed): "
+                                + $"'{reference.name}' -> '{mappedExposedReference.name}'");
+
+                            property.exposedReferenceValue =
+                                mappedExposedReference;
+
+                            changed =
+                                true;
+                        }
+                    }
+                }
+
+                if (!changed)
+                {
+                    continue;
+                }
+
+                serializedObject.ApplyModifiedPropertiesWithoutUndo();
+
+                EditorUtility.SetDirty(
+                    component);
+
+                PrefabUtility.RecordPrefabInstancePropertyModifications(
+                    component);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Variant専用Objectに移行元作業Instanceへの参照が残っていないことを確認します。
+    /// </summary>
+    private static void ValidateNoSourceInstanceReferences(
+        GameObject sourceRoot,
+        List<GameObject> addedVariantRoots)
+    {
+        for (int rootIndex = 0;
+            rootIndex < addedVariantRoots.Count;
+            rootIndex++)
+        {
+            Component[] components =
+                addedVariantRoots[rootIndex]
+                    .GetComponentsInChildren<Component>(true);
+
+            for (int componentIndex = 0;
+                componentIndex < components.Length;
+                componentIndex++)
+            {
+                Component component =
+                    components[componentIndex];
+
+                if (component == null
+                    || component is Transform)
+                {
+                    continue;
+                }
+
+                SerializedObject serializedObject =
+                    new SerializedObject(
+                        component);
+
+                SerializedProperty property =
+                    serializedObject.GetIterator();
+
+                bool enterChildren =
+                    true;
+
+                while (property.Next(enterChildren))
+                {
+                    enterChildren =
+                        false;
+
+                    UnityEngine.Object reference =
+                        null;
+
+                    if (property.propertyType ==
+                        SerializedPropertyType.ObjectReference)
+                    {
+                        reference =
+                            property.objectReferenceValue;
+                    }
+                    else if (property.propertyType ==
+                        SerializedPropertyType.ExposedReference)
+                    {
+                        reference =
+                            property.exposedReferenceValue;
+                    }
+                    else
+                    {
+                        continue;
+                    }
+
+                    Transform referencedTransform =
+                        GetReferencedTransform(
+                            reference);
+
+                    if (referencedTransform == null)
+                    {
+                        continue;
+                    }
+
+                    if (referencedTransform == sourceRoot.transform
+                        || referencedTransform.IsChildOf(
+                            sourceRoot.transform))
+                    {
+                        throw new InvalidOperationException(
+                            $"Variant専用Object内の参照 '{component.name}/{property.propertyPath}' が"
+                            + "移行元作業Instanceを参照したままです。変換を中止します。");
+                    }
+                }
+            }
         }
     }
 

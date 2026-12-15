@@ -15,13 +15,16 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
     private const float MIN_WINDOW_HEIGHT = 580.0f;
     private const float TREE_INDENT = 18.0f;
     private const float SECTION_SPACING = 8.0f;
+    private const string AUTO_SAVE_LOG_EDITOR_PREF_KEY =
+        "PrefabVariantMigration.AutoSaveDebugLog";
 
     private static readonly string[] TAB_LABELS =
     {
         "1. 対象設定",
         "2. 共通化設定",
         "3. 事前検証",
-        "4. 変換・結果"
+        "4. 変換・結果",
+        "5. ログ"
     };
 
     /// <summary>
@@ -77,6 +80,12 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
     // 警告を理解して実行するか
     private bool m_acknowledgeWarnings;
 
+    // 変更操作時にデバッグログを自動保存するか
+    private bool m_autoSaveDebugLog = true;
+
+    // 最新のデバッグログPath
+    private string m_lastLogFilePath = string.Empty;
+
     // UIスタイル
     private GUIStyle m_titleStyle;
     private GUIStyle m_sectionTitleStyle;
@@ -109,6 +118,21 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
             new Vector2(
                 MIN_WINDOW_WIDTH,
                 MIN_WINDOW_HEIGHT);
+
+        m_autoSaveDebugLog =
+            EditorPrefs.GetBool(
+                AUTO_SAVE_LOG_EDITOR_PREF_KEY,
+                true);
+
+        m_lastLogFilePath =
+            PrefabVariantMigrationLogEditor.LastLogFilePath;
+    }
+
+    private void OnDisable()
+    {
+        EditorPrefs.SetBool(
+            AUTO_SAVE_LOG_EDITOR_PREF_KEY,
+            m_autoSaveDebugLog);
     }
 
     private void OnGUI()
@@ -136,6 +160,10 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
 
             case 3:
                 DrawConversionTab();
+                break;
+
+            case 4:
+                DrawLogTab();
                 break;
         }
     }
@@ -533,16 +561,27 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
         HashSet<string> includedIndexPaths =
             CreateIncludedIndexPaths();
 
+        BeginOperationLog(
+            "ReferenceFix");
+
         PrefabVariantMigrationUtilityEditor.ReferenceFixResult fixResult =
             PrefabVariantMigrationUtilityEditor.ClearBaseToVariantReferences(
                 m_sourcePrefab,
                 includedIndexPaths);
 
+        fixResult.LogFilePath =
+            EndOperationLog(
+                fixResult.IsSuccess,
+                fixResult.Message);
+
         if (!fixResult.IsSuccess)
         {
             EditorUtility.DisplayDialog(
                 "参照の解除に失敗しました",
-                fixResult.Message,
+                fixResult.Message
+                + (string.IsNullOrEmpty(fixResult.LogFilePath)
+                    ? string.Empty
+                    : $"\n\nログ:\n{fixResult.LogFilePath}"),
                 "OK");
 
             RunAnalysis();
@@ -565,7 +604,10 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
             "参照の解除が完了しました",
             fixResult.Message
             + $"\n\nGUID: {fixResult.AfterGuid}"
-            + $"\nバックアップ:\n{fixResult.BackupDirectory}",
+            + $"\nバックアップ:\n{fixResult.BackupDirectory}"
+            + (string.IsNullOrEmpty(fixResult.LogFilePath)
+                ? string.Empty
+                : $"\nログ:\n{fixResult.LogFilePath}"),
             "OK");
     }
 
@@ -641,15 +683,26 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
         HashSet<string> includedIndexPaths =
             CreateIncludedIndexPaths();
 
+        BeginOperationLog(
+            "DuplicateNameFix");
+
         PrefabVariantMigrationUtilityEditor.DuplicateNameFixResult fixResult =
             PrefabVariantMigrationUtilityEditor.FixDuplicateSiblingNames(
                 m_sourcePrefab);
+
+        fixResult.LogFilePath =
+            EndOperationLog(
+                fixResult.IsSuccess,
+                fixResult.Message);
 
         if (!fixResult.IsSuccess)
         {
             EditorUtility.DisplayDialog(
                 "重複名の修正に失敗しました",
-                fixResult.Message,
+                fixResult.Message
+                + (string.IsNullOrEmpty(fixResult.LogFilePath)
+                    ? string.Empty
+                    : $"\n\nログ:\n{fixResult.LogFilePath}"),
                 "OK");
 
             RunAnalysis();
@@ -672,7 +725,10 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
             "重複名の修正が完了しました",
             fixResult.Message
             + $"\n\nGUID: {fixResult.AfterGuid}"
-            + $"\nバックアップ:\n{fixResult.BackupDirectory}",
+            + $"\nバックアップ:\n{fixResult.BackupDirectory}"
+            + (string.IsNullOrEmpty(fixResult.LogFilePath)
+                ? string.Empty
+                : $"\nログ:\n{fixResult.LogFilePath}"),
             "OK");
     }
 
@@ -769,6 +825,272 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
         {
             DrawSectionHeader("変換結果");
             DrawConversionResult(m_conversionResult);
+        }
+    }
+
+    /// <summary>
+    /// デバッグログタブを描画します。
+    /// </summary>
+    private void DrawLogTab()
+    {
+        DrawSectionHeader("デバッグログ");
+
+        EditorGUILayout.HelpBox(
+            "Prefab移行時の解析・バックアップ・Nested Prefab移動・参照再マッピング・GUID検証・例外情報を"
+            + "テキストログとして保存します。ログはProject RootのPrefabMigrationLogsフォルダへ出力します。",
+            MessageType.Info);
+
+        EditorGUI.BeginChangeCheck();
+
+        m_autoSaveDebugLog =
+            EditorGUILayout.ToggleLeft(
+                "変換・修正操作時にログを自動保存する",
+                m_autoSaveDebugLog);
+
+        if (EditorGUI.EndChangeCheck())
+        {
+            EditorPrefs.SetBool(
+                AUTO_SAVE_LOG_EDITOR_PREF_KEY,
+                m_autoSaveDebugLog);
+        }
+
+        EditorGUILayout.Space(SECTION_SPACING);
+        DrawSectionHeader("保存先");
+
+        EditorGUILayout.SelectableLabel(
+            PrefabVariantMigrationLogEditor.LogDirectoryPath,
+            m_pathStyle,
+            GUILayout.Height(34.0f));
+
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            if (GUILayout.Button(
+                "ログフォルダを開く",
+                GUILayout.Height(28.0f)))
+            {
+                PrefabVariantMigrationLogEditor.RevealLogDirectory();
+            }
+
+            using (new EditorGUI.DisabledScope(
+                string.IsNullOrWhiteSpace(m_lastLogFilePath)))
+            {
+                if (GUILayout.Button(
+                    "最新ログを表示",
+                    GUILayout.Height(28.0f)))
+                {
+                    PrefabVariantMigrationLogEditor.RevealLastLogFile();
+                }
+            }
+        }
+
+        EditorGUILayout.Space(SECTION_SPACING);
+        DrawSectionHeader("現在の解析ログ");
+
+        EditorGUILayout.HelpBox(
+            "現在のPrefab・Base選択・事前検証結果だけをログへ書き出します。Prefabは変更しません。",
+            MessageType.None);
+
+        using (new EditorGUI.DisabledScope(
+            m_sourcePrefab == null
+            || m_hierarchyRoot == null))
+        {
+            if (GUILayout.Button(
+                "現在の解析内容をテキスト出力",
+                GUILayout.Height(32.0f)))
+            {
+                ExportCurrentAnalysisLog();
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(m_lastLogFilePath))
+        {
+            EditorGUILayout.Space(SECTION_SPACING);
+            DrawSectionHeader("最新ログ");
+
+            EditorGUILayout.SelectableLabel(
+                m_lastLogFilePath,
+                m_pathStyle,
+                GUILayout.Height(42.0f));
+        }
+    }
+
+    /// <summary>
+    /// 現在の解析内容をデバッグログとして保存します。
+    /// </summary>
+    private void ExportCurrentAnalysisLog()
+    {
+        if (m_sourcePrefab == null
+            || m_hierarchyRoot == null)
+        {
+            return;
+        }
+
+        string sourcePath =
+            AssetDatabase.GetAssetPath(
+                m_sourcePrefab);
+
+        PrefabVariantMigrationLogEditor.BeginSession(
+            "Analysis",
+            sourcePath);
+
+        try
+        {
+            WriteCurrentSettingsToLog();
+
+            RunAnalysis(false);
+
+            bool isSuccess =
+                m_analysisResult != null
+                && !m_analysisResult.HasErrors;
+
+            string summary =
+                m_analysisResult == null
+                    ? "解析結果を取得できませんでした。"
+                    : $"Issues={m_analysisResult.Issues.Count}, "
+                    + $"Errors={m_analysisResult.HasErrors}, "
+                    + $"Warnings={m_analysisResult.HasWarnings}";
+
+            m_lastLogFilePath =
+                PrefabVariantMigrationLogEditor.EndSession(
+                    isSuccess,
+                    summary);
+
+            EditorUtility.DisplayDialog(
+                "解析ログを保存しました",
+                $"ログを保存しました。\n\n{m_lastLogFilePath}",
+                "OK");
+        }
+        catch (Exception exception)
+        {
+            PrefabVariantMigrationLogEditor.WriteException(
+                exception);
+
+            m_lastLogFilePath =
+                PrefabVariantMigrationLogEditor.EndSession(
+                    false,
+                    exception.Message);
+
+            Debug.LogException(
+                exception);
+
+            EditorUtility.DisplayDialog(
+                "解析ログの保存に失敗しました",
+                exception.Message,
+                "OK");
+        }
+    }
+
+    /// <summary>
+    /// 変更操作用のログセッションを開始します。
+    /// </summary>
+    /// <param name="operationName">処理名。</param>
+    private void BeginOperationLog(
+        string operationName)
+    {
+        if (!m_autoSaveDebugLog)
+        {
+            return;
+        }
+
+        string sourcePath =
+            m_sourcePrefab != null
+                ? AssetDatabase.GetAssetPath(
+                    m_sourcePrefab)
+                : string.Empty;
+
+        PrefabVariantMigrationLogEditor.BeginSession(
+            operationName,
+            sourcePath);
+
+        WriteCurrentSettingsToLog();
+    }
+
+    /// <summary>
+    /// 変更操作用のログセッションを保存します。
+    /// </summary>
+    /// <param name="isSuccess">処理成功状態。</param>
+    /// <param name="summary">処理概要。</param>
+    /// <returns>保存したログPath。</returns>
+    private string EndOperationLog(
+        bool isSuccess,
+        string summary)
+    {
+        if (!PrefabVariantMigrationLogEditor.IsActive)
+        {
+            return string.Empty;
+        }
+
+        m_lastLogFilePath =
+            PrefabVariantMigrationLogEditor.EndSession(
+                isSuccess,
+                summary);
+
+        return m_lastLogFilePath;
+    }
+
+    /// <summary>
+    /// 現在のツール設定をログへ記録します。
+    /// </summary>
+    private void WriteCurrentSettingsToLog()
+    {
+        string sourcePath =
+            m_sourcePrefab != null
+                ? AssetDatabase.GetAssetPath(
+                    m_sourcePrefab)
+                : string.Empty;
+
+        string sourceGuid =
+            string.IsNullOrWhiteSpace(sourcePath)
+                ? string.Empty
+                : AssetDatabase.AssetPathToGUID(
+                    sourcePath);
+
+        HashSet<string> includedIndexPaths =
+            CreateIncludedIndexPaths();
+
+        PrefabVariantMigrationLogEditor.Info(
+            "Settings",
+            $"SourcePath='{sourcePath}', SourceGUID='{sourceGuid}'");
+
+        PrefabVariantMigrationLogEditor.Info(
+            "Settings",
+            $"BasePath='{NormalizeAssetPath(m_basePrefabPath)}', "
+            + $"BaseRootName='{m_baseRootName}', "
+            + $"IncludedIndexPathCount={includedIndexPaths.Count}");
+
+        if (m_hierarchyRoot == null)
+        {
+            return;
+        }
+
+        WriteHierarchyNodeToLog(
+            m_hierarchyRoot);
+    }
+
+    /// <summary>
+    /// Hierarchyノード設定を再帰的にログへ記録します。
+    /// </summary>
+    /// <param name="node">記録するノード。</param>
+    private void WriteHierarchyNodeToLog(
+        HierarchyNode node)
+    {
+        if (node == null)
+        {
+            return;
+        }
+
+        PrefabVariantMigrationLogEditor.Info(
+            "Hierarchy",
+            $"{(node.IncludedInBase ? "BASE" : "VARIANT")} | "
+            + $"Path='{node.DisplayPath}', IndexPath='{node.IndexPath}', "
+            + $"NestedRoot={node.IsNestedRoot}");
+
+        for (int childIndex = 0;
+            childIndex < node.Children.Count;
+            childIndex++)
+        {
+            WriteHierarchyNodeToLog(
+                node.Children[childIndex]);
         }
     }
 
@@ -1174,6 +1496,26 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
                 result.BackupDirectory,
                 m_pathStyle,
                 GUILayout.Height(34.0f));
+        }
+
+        if (!string.IsNullOrEmpty(result.LogFilePath))
+        {
+            EditorGUILayout.LabelField(
+                "Debug Log",
+                m_miniBoldStyle);
+
+            EditorGUILayout.SelectableLabel(
+                result.LogFilePath,
+                m_pathStyle,
+                GUILayout.Height(34.0f));
+
+            if (GUILayout.Button(
+                "ログファイルを表示",
+                GUILayout.Height(24.0f)))
+            {
+                EditorUtility.RevealInFinder(
+                    result.LogFilePath);
+            }
         }
 
         if (result.IsSuccess)
@@ -1701,12 +2043,20 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
             return;
         }
 
+        BeginOperationLog(
+            "ConvertToVariant");
+
         m_conversionResult =
             PrefabVariantMigrationUtilityEditor.Convert(
                 m_sourcePrefab,
                 NormalizeAssetPath(m_basePrefabPath),
                 m_baseRootName,
                 CreateIncludedIndexPaths());
+
+        m_conversionResult.LogFilePath =
+            EndOperationLog(
+                m_conversionResult.IsSuccess,
+                m_conversionResult.Message);
 
         if (m_conversionResult.IsSuccess)
         {
