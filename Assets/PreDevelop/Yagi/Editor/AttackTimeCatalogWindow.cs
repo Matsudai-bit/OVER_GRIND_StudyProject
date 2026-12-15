@@ -6,9 +6,6 @@ using UnityEngine;
 public sealed class AttackTimeCatalogWindow : EditorWindow
 {
     private const string CATALOG_PATH = "Assets/PreDevelop/Yagi/AttackTimeCatalog.asset";
-    private const float SPEED_DECAY_PER_SECOND = 8f;
-    private const float SPEED_EPSILON = 0.01f;
-    private const int MAX_SIMULATION_STEPS = 10000;
     private static readonly string[] DEFAULT_PLAYERS =
     {
         "Assets/Develop/Program/Prefabs/InGame/Actor/PlayerRoot.prefab"
@@ -64,8 +61,8 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
     private void OnGUI()
     {
         if (m_catalog == null) return;
-        EditorGUILayout.LabelField("攻撃を当て続けた場合の到達時間", EditorStyles.boldLabel);
-        EditorGUILayout.HelpBox("全弾命中を仮定した推定値です。初速はブーストランクの安定時最高速度、空中は通常移動設定の空中最高速度を使用します。R1～R3はチャージ残量が攻撃中維持される前提です。減速を反映し、速度切れ前に届かない場合は「到達不可」と表示します。", MessageType.Info);
+        EditorGUILayout.LabelField("破壊までに必要な攻撃の合計時間", EditorStyles.boldLabel);
+        EditorGUILayout.HelpBox("全弾命中と各状態の一定ヒットレートを仮定します。複数回攻撃してもダメージが蓄積する前提で、攻撃している時間だけを合計します。移動、攻撃のやり直し、チャージ待ちの時間は含めません。", MessageType.Info);
         using (new EditorGUILayout.HorizontalScope())
         {
             if (GUILayout.Button("登録を編集", GUILayout.Width(110))) Selection.activeObject = m_catalog;
@@ -100,12 +97,8 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
             rootAsset.BoostChargingParameterAsset : GetReference(rootController, "m_boostChargingParameterAsset");
         PlayerAttackControllerParameterAsset controllerAssetTyped = controllerAsset as PlayerAttackControllerParameterAsset;
         PlayerBoostChargingParameterAsset boostAsset = boostAssetObject as PlayerBoostChargingParameterAsset;
-        PlayerMovementParameterAsset movementAsset = rootAsset != null && rootAsset.MovementParameterAsset != null ?
-            rootAsset.MovementParameterAsset :
-            GetReference(rootController, "m_movementParameterAsset") as PlayerMovementParameterAsset;
         DrawObjectLink("攻撃レート設定", controllerAsset);
         DrawObjectLink("ブーストランク設定", boostAssetObject);
-        DrawObjectLink("通常移動設定", movementAsset);
         if (boostAsset == null)
         {
             EditorGUILayout.HelpBox("ブーストランク設定を取得できません。", MessageType.Warning);
@@ -149,17 +142,13 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
             {
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    DrawTime("通常", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.NONE),
-                        boostAsset.GetRankSettings(PlayerBoostRank.NONE)?.StableBoostMaxSpeed ?? 0f, false);
-                    DrawTime("R1", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.RANK_1),
-                        boostAsset.GetRankSettings(PlayerBoostRank.RANK_1)?.StableBoostMaxSpeed ?? 0f, true);
-                    DrawTime("R2", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.RANK_2),
-                        boostAsset.GetRankSettings(PlayerBoostRank.RANK_2)?.StableBoostMaxSpeed ?? 0f, true);
-                    DrawTime("R3", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.RANK_3),
-                        boostAsset.GetRankSettings(PlayerBoostRank.RANK_3)?.StableBoostMaxSpeed ?? 0f, true);
+                    DrawTime("通常", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.NONE), false);
+                    DrawTime("R1", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.RANK_1), true);
+                    DrawTime("R2", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.RANK_2), true);
+                    DrawTime("R3", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.RANK_3), true);
                     DrawTime("空中", row, damage,
                         controllerAssetTyped != null ? controllerAssetTyped.BaseHitsPerSecond : controller.BaseHitsPerSecond,
-                        movementAsset != null ? movementAsset.CreateAirMoveParameters().MaxMoveSpeed : 0f, false);
+                        false);
                 }
             }
             EditorGUILayout.EndVertical();
@@ -167,40 +156,21 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
     }
 
     /// <summary>状態別の秒数を表示します。</summary>
-    private static void DrawTime(string state, TargetRow row, int damage, float hitsPerSecond,
-        float initialSpeed, bool charged)
+    private static void DrawTime(string state, TargetRow row, int damage, float hitsPerSecond, bool charged)
     {
-        float seconds = CalculateSeconds(row.Hp, Mathf.RoundToInt(damage * row.Multiplier),
-            hitsPerSecond, initialSpeed);
+        float seconds = CalculateSeconds(row.Hp, Mathf.RoundToInt(damage * row.Multiplier), hitsPerSecond);
         string result = !charged && !row.NormalAllowed ? "対象外" :
-            float.IsInfinity(seconds) ? "到達不可" : seconds.ToString("0.00") + "秒";
+            float.IsNaN(seconds) ? "設定不足" : seconds.ToString("0.00") + "秒";
         GUILayout.Label($"{state}: {result}", GUILayout.MinWidth(100));
     }
 
-    /// <summary>初速から減速する連続攻撃を固定ステップで計算します。</summary>
-    /// <returns>到達秒数。到達できない場合は正の無限大。</returns>
-    private static float CalculateSeconds(int hp, int damage, float baseRate, float initialSpeed)
+    /// <summary>必要な命中回数を一定ヒットレートで割り、攻撃時間を求めます。</summary>
+    /// <returns>攻撃時間。設定が不正な場合はNaN。</returns>
+    private static float CalculateSeconds(int hp, int damage, float hitsPerSecond)
     {
-        if (hp <= 0 || damage <= 0 || baseRate <= 0f || initialSpeed <= 0f) return float.PositiveInfinity;
-        float step = Time.fixedDeltaTime > 0f ? Time.fixedDeltaTime : 0.02f;
-        float speed = initialSpeed;
-        float timer = 0f;
-        int remaining = hp;
-        for (int index = 1; index <= MAX_SIMULATION_STEPS; index++)
-        {
-            speed = Mathf.Max(0f, speed - SPEED_DECAY_PER_SECOND * step);
-            if (speed <= SPEED_EPSILON) break;
-            float rate = baseRate * Mathf.Clamp01(speed / initialSpeed);
-            float interval = 1f / Mathf.Max(rate, 0.0001f);
-            timer += step;
-            while (timer >= interval)
-            {
-                timer -= interval;
-                remaining -= damage;
-                if (remaining <= 0) return index * step;
-            }
-        }
-        return float.PositiveInfinity;
+        if (hp <= 0 || damage <= 0 || hitsPerSecond <= 0f) return float.NaN;
+        long requiredHits = ((long)hp + damage - 1) / damage;
+        return requiredHits / hitsPerSecond;
     }
 
     /// <summary>登録Prefabから弱点部位とInteractObjectを収集します。</summary>
