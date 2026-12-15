@@ -19,20 +19,11 @@ public class SpeedDisplayView : MonoBehaviour
     private const float DEFAULT_MAX_SPEED = 40f * 2.0f;
 
     /// <summary>通常時の数字スプライト素材 (0～9)</summary>
-    [Header("通常時の数字スプライト素材 (0～9)")]
+    [Header("通常時の数字スプライト素材 (0～9・白色)")]
     [SerializeField] private Sprite[] m_numberSprites = new Sprite[NUMBER_SPRITE_COUNT];
 
-    /// <summary>赤文字切り替え機能の有効化フラグ</summary>
-    [Header("赤色になる速度設定")]
-    [Tooltip("指定速度以上で数字を赤くする機能を有効にするか")]
-    [SerializeField] private bool m_enableRedNumberThreshold = true;
-
-    /// <summary>赤色になる速度設定</summary>
-    [Tooltip("この速度(表示速度)以上になったら赤い数字になります")]
-    [SerializeField] private float m_redSpeedThreshold = 40f;
-
     /// <summary>赤い数字スプライト素材 (0～9)</summary>
-    [Header("赤い数字スプライト素材 (0～9)")]
+    [Header("ブースト時の赤い数字スプライト素材 (0～9)")]
     [SerializeField] private Sprite[] m_redNumberSprites = new Sprite[NUMBER_SPRITE_COUNT];
 
     /// <summary>速度の10の位表示用Image</summary>
@@ -147,6 +138,12 @@ public class SpeedDisplayView : MonoBehaviour
     /// <summary>現在のチャージカウントを取得します。</summary>
     public int ChargeCount => m_chargeCount;
 
+    /// <summary>現在ブースト中かどうか</summary>
+    private bool m_isBoosting = false;
+
+    /// <summary>現在の表示用速度 (km/h)</summary>
+    private float m_currentDisplaySpeed = 0f;
+
     /// <summary>内部自動生成する重ね塗り用Image（オレンジ・中層）</summary>
     private Image m_orangeGaugeImage;
 
@@ -228,6 +225,7 @@ public class SpeedDisplayView : MonoBehaviour
         m_targetPosOffset = m_zeroSpeedPositionOffset;
 
         ApplySpritesToAllLayers();
+        UpdateSpeedDigits();
 
         if (!m_hasExternalInput)
         {
@@ -518,6 +516,18 @@ public class SpeedDisplayView : MonoBehaviour
     }
 
     /// <summary>
+    /// ブースト状態を設定し、速度数字の色（ブースト中は赤・それ以外は白）を即座に切り替えます。
+    /// </summary>
+    /// <param name="isBoosting">ブースト中なら true、それ以外は false。</param>
+    public void SetBoosting(bool isBoosting)
+    {
+        if (m_isBoosting == isBoosting) return;
+
+        m_isBoosting = isBoosting;
+        UpdateSpeedDigits();
+    }
+
+    /// <summary>
     /// 速度表示と3D傾き・描画位置演出を更新します。
     /// </summary>
     public void UpdateSpeed(float speed, float maxSpeed = DEFAULT_MAX_SPEED, float turnInput = 0f)
@@ -525,23 +535,8 @@ public class SpeedDisplayView : MonoBehaviour
         speed *= 3.5f;
         if (speed >= 99.9f) speed = 99.9f;
 
-        Sprite[] activeSprites = (m_enableRedNumberThreshold && speed >= m_redSpeedThreshold) ? m_redNumberSprites : m_numberSprites;
-
-        if (activeSprites != null && activeSprites.Length >= NUMBER_SPRITE_COUNT)
-        {
-            int speedInt = Mathf.FloorToInt(speed);
-            int digit10 = (speedInt / 10) % 10;
-            int digit1 = speedInt % 10;
-            int digitDecimal = Mathf.FloorToInt((speed - speedInt) * 10f) % 10;
-
-            if (m_digit10Image != null)
-            {
-                m_digit10Image.enabled = true;
-                m_digit10Image.sprite = activeSprites[digit10];
-            }
-            if (m_digit1Image != null) m_digit1Image.sprite = activeSprites[digit1];
-            if (m_digitDecimalImage != null) m_digitDecimalImage.sprite = activeSprites[digitDecimal];
-        }
+        m_currentDisplaySpeed = speed;
+        UpdateSpeedDigits();
 
         float rawRatio = Mathf.Clamp01(speed / maxSpeed);
         float tiltRatio = (m_tiltCurve != null) ? m_tiltCurve.Evaluate(rawRatio) : rawRatio;
@@ -551,6 +546,30 @@ public class SpeedDisplayView : MonoBehaviour
         rot.z += Mathf.Clamp(turnInput, -1f, 1f) * m_maxTurnAngleZ;
         m_targetRotation = rot;
         m_targetPosOffset = Vector3.Lerp(m_zeroSpeedPositionOffset, m_maxSpeedPositionOffset, posRatio);
+    }
+
+    /// <summary>
+    /// 現在の速度とブースト状態に応じて、数字スプライト（ブースト中は赤・通常時は白）を更新します。
+    /// </summary>
+    private void UpdateSpeedDigits()
+    {
+        Sprite[] activeSprites = m_isBoosting ? m_redNumberSprites : m_numberSprites;
+
+        if (activeSprites != null && activeSprites.Length >= NUMBER_SPRITE_COUNT)
+        {
+            int speedInt = Mathf.FloorToInt(m_currentDisplaySpeed);
+            int digit10 = (speedInt / 10) % 10;
+            int digit1 = speedInt % 10;
+            int digitDecimal = Mathf.FloorToInt((m_currentDisplaySpeed - speedInt) * 10f) % 10;
+
+            if (m_digit10Image != null)
+            {
+                m_digit10Image.enabled = true;
+                m_digit10Image.sprite = activeSprites[digit10];
+            }
+            if (m_digit1Image != null) m_digit1Image.sprite = activeSprites[digit1];
+            if (m_digitDecimalImage != null) m_digitDecimalImage.sprite = activeSprites[digitDecimal];
+        }
     }
 
     /// <summary>
