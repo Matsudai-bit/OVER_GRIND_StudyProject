@@ -15,6 +15,10 @@ using UnityEngine.SceneManagement;
 /// </summary>
 internal static class PrefabVariantMigrationUtilityEditor
 {
+    // UnityのRecovery用Sceneは移行対象の外部参照修復から除外します。
+    private const string RECOVERY_ASSET_DIRECTORY_PREFIX =
+        "Assets/_Recovery/";
+
     /// <summary>
     /// 検証メッセージの重要度です。
     /// </summary>
@@ -121,6 +125,8 @@ internal static class PrefabVariantMigrationUtilityEditor
         public int RepairedExternalReferenceCount;
         public int UnresolvedExternalReferenceCount;
         public int RepairedExternalAssetCount;
+        public int CapturedInternalReferenceCount;
+        public int RestoredInternalReferenceCount;
         public PrefabAssetType ResultPrefabType = PrefabAssetType.NotAPrefab;
     }
 
@@ -199,6 +205,32 @@ internal static class PrefabVariantMigrationUtilityEditor
 
         public readonly Dictionary<long, int> ReferenceCounts =
             new Dictionary<long, int>();
+    }
+
+    /// <summary>
+    /// GameRoot内部のObject参照を変換前に保持するスナップショットです。
+    /// </summary>
+    private sealed class InternalReferenceSnapshot
+    {
+        public readonly List<InternalReferenceRecord> Records =
+            new List<InternalReferenceRecord>();
+    }
+
+    /// <summary>
+    /// GameRoot内部の1つのSerialized参照です。
+    /// </summary>
+    private sealed class InternalReferenceRecord
+    {
+        public string OwnerNamePath = string.Empty;
+        public Type OwnerComponentType;
+        public int OwnerComponentOccurrenceIndex;
+        public string PropertyPath = string.Empty;
+        public bool IsExposedReference;
+
+        public string TargetNamePath = string.Empty;
+        public bool TargetIsGameObject;
+        public Type TargetComponentType;
+        public int TargetComponentOccurrenceIndex;
     }
 
     /// <summary>
@@ -604,376 +636,19 @@ internal static class PrefabVariantMigrationUtilityEditor
     }
 
     /// <summary>
-    /// Base側ComponentからVariant専用Objectへの参照を解除します。
+    /// 旧仕様の参照解除処理です。
+    /// GameRoot内部参照を破壊するため、現在は実行しません。
     /// </summary>
-    /// <param name="sourcePrefab">修正するPrefab。</param>
-    /// <param name="includedIndexPaths">
-    /// Baseへ含めるGameObjectのIndex Path集合。
-    /// </param>
-    /// <returns>参照解除結果。</returns>
     internal static ReferenceFixResult ClearBaseToVariantReferences(
         GameObject sourcePrefab,
         HashSet<string> includedIndexPaths)
     {
-        ReferenceFixResult result =
-            new ReferenceFixResult();
-
-        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        return new ReferenceFixResult
         {
-            result.Message =
-                "Play Mode中は参照を解除できません。";
-
-            return result;
-        }
-
-        if (sourcePrefab == null)
-        {
-            result.Message =
-                "修正対象のPrefabが設定されていません。";
-
-            return result;
-        }
-
-        if (includedIndexPaths == null
-            || !includedIndexPaths.Contains(string.Empty))
-        {
-            result.Message =
-                "Baseへ含めるHierarchy情報が不正です。";
-
-            return result;
-        }
-
-        string sourcePath =
-            AssetDatabase.GetAssetPath(sourcePrefab);
-
-        if (string.IsNullOrEmpty(sourcePath)
-            || !sourcePath.EndsWith(
-                ".prefab",
-                StringComparison.OrdinalIgnoreCase))
-        {
-            result.Message =
-                "Assets配下のPrefab Assetを指定してください。";
-
-            return result;
-        }
-
-        PrefabVariantMigrationLogEditor.Info(
-            "ReferenceFix",
-            $"参照解除開始: Source='{sourcePath}', "
-            + $"IncludedPathCount={includedIndexPaths.Count}");
-
-        result.BeforeGuid =
-            AssetDatabase.AssetPathToGUID(sourcePath);
-
-        ObjectIdentitySnapshot beforeIdentitySnapshot =
-            CaptureIndexIdentitySnapshot(sourcePrefab);
-
-        string backupDirectory =
-            string.Empty;
-
-        GameObject contentsRoot =
-            null;
-
-        try
-        {
-            EditorUtility.DisplayProgressBar(
-                "Prefab Variant Migration",
-                "参照解除前のバックアップを作成しています...",
-                0.2f);
-
-            backupDirectory =
-                CreateBackup(sourcePath);
-
-            result.BackupDirectory =
-                backupDirectory;
-
-            PrefabVariantMigrationLogEditor.Info(
-                "Backup",
-                $"参照解除バックアップ: '{backupDirectory}'");
-
-            EditorUtility.DisplayProgressBar(
-                "Prefab Variant Migration",
-                "BaseからVariant専用Objectへの参照を解除しています...",
-                0.5f);
-
-            contentsRoot =
-                PrefabUtility.LoadPrefabContents(
-                    sourcePath);
-
-            Transform root =
-                contentsRoot.transform;
-
-            Dictionary<Transform, string> indexPathMap =
-                CreateIndexPathMap(root);
-
-            Component[] components =
-                root.GetComponentsInChildren<Component>(true);
-
-            for (int componentIndex = 0;
-                componentIndex < components.Length;
-                componentIndex++)
-            {
-                Component component =
-                    components[componentIndex];
-
-                if (component == null
-                    || component is Transform)
-                {
-                    continue;
-                }
-
-                Transform owner =
-                    component.transform;
-
-                if (!indexPathMap.TryGetValue(
-                    owner,
-                    out string ownerIndexPath)
-                    || !includedIndexPaths.Contains(
-                        ownerIndexPath))
-                {
-                    continue;
-                }
-
-                SerializedObject serializedObject =
-                    new SerializedObject(component);
-
-                SerializedProperty property =
-                    serializedObject.GetIterator();
-
-                bool enterChildren =
-                    true;
-
-                bool componentChanged =
-                    false;
-
-                while (property.Next(enterChildren))
-                {
-                    enterChildren =
-                        false;
-
-                    UnityEngine.Object reference =
-                        null;
-
-                    bool isExposedReference =
-                        false;
-
-                    if (property.propertyType ==
-                        SerializedPropertyType.ObjectReference)
-                    {
-                        reference =
-                            property.objectReferenceValue;
-                    }
-                    else if (property.propertyType ==
-                        SerializedPropertyType.ExposedReference)
-                    {
-                        reference =
-                            property.exposedReferenceValue;
-
-                        isExposedReference =
-                            true;
-                    }
-                    else
-                    {
-                        continue;
-                    }
-
-                    Transform referencedTransform =
-                        GetReferencedTransform(reference);
-
-                    if (referencedTransform == null
-                        || referencedTransform == root.parent
-                        || !referencedTransform.IsChildOf(root))
-                    {
-                        continue;
-                    }
-
-                    if (!indexPathMap.TryGetValue(
-                        referencedTransform,
-                        out string referencedIndexPath)
-                        || includedIndexPaths.Contains(
-                            referencedIndexPath))
-                    {
-                        continue;
-                    }
-
-                    PrefabVariantMigrationLogEditor.Info(
-                        "ReferenceFix",
-                        $"Clear {(isExposedReference ? "ExposedReference" : "ObjectReference")}: "
-                        + $"Owner='{GetDisplayPath(owner, root)}', "
-                        + $"Component='{component.GetType().Name}', "
-                        + $"Property='{property.propertyPath}', "
-                        + $"Target='{GetDisplayPath(referencedTransform, root)}'");
-
-                    if (isExposedReference)
-                    {
-                        property.exposedReferenceValue =
-                            null;
-                    }
-                    else
-                    {
-                        property.objectReferenceValue =
-                            null;
-                    }
-
-                    result.ClearedReferenceCount++;
-
-                    componentChanged =
-                        true;
-                }
-
-                if (!componentChanged)
-                {
-                    continue;
-                }
-
-                serializedObject.ApplyModifiedPropertiesWithoutUndo();
-
-                EditorUtility.SetDirty(
-                    component);
-
-                if (PrefabUtility.IsPartOfPrefabInstance(
-                    component))
-                {
-                    PrefabUtility.RecordPrefabInstancePropertyModifications(
-                        component);
-                }
-            }
-
-            if (result.ClearedReferenceCount <= 0)
-            {
-                result.AfterGuid =
-                    result.BeforeGuid;
-
-                result.IsSuccess =
-                    true;
-
-                result.Message =
-                    "解除対象の参照はありませんでした。";
-
-                return result;
-            }
-
-            bool success;
-
-            PrefabUtility.SaveAsPrefabAsset(
-                contentsRoot,
-                sourcePath,
-                out success);
-
-            if (!success)
-            {
-                throw new InvalidOperationException(
-                    "参照解除後のPrefab保存に失敗しました。");
-            }
-
-            PrefabUtility.UnloadPrefabContents(
-                contentsRoot);
-
-            contentsRoot =
-                null;
-
-            AssetDatabase.SaveAssets();
-
-            AssetDatabase.ImportAsset(
-                sourcePath,
-                ImportAssetOptions.ForceUpdate);
-
-            result.AfterGuid =
-                AssetDatabase.AssetPathToGUID(
-                    sourcePath);
-
-            if (!string.Equals(
-                result.BeforeGuid,
-                result.AfterGuid,
-                StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException(
-                    "参照解除前後でPrefabのGUIDが変化しました。");
-            }
-
-            GameObject updatedPrefab =
-                AssetDatabase.LoadAssetAtPath<GameObject>(
-                    sourcePath);
-
-            if (updatedPrefab == null)
-            {
-                throw new InvalidOperationException(
-                    "参照解除後のPrefabを読み込めませんでした。");
-            }
-
-            ObjectIdentitySnapshot afterIdentitySnapshot =
-                CaptureIndexIdentitySnapshot(
-                    updatedPrefab);
-
-            ValidateIdentitySnapshotStable(
-                beforeIdentitySnapshot,
-                afterIdentitySnapshot,
-                "参照解除");
-
-            result.IsSuccess =
-                true;
-
-            result.Message =
-                $"{result.ClearedReferenceCount} 件の参照を解除しました。";
-
-            PrefabVariantMigrationLogEditor.Info(
-                "ReferenceFix",
-                $"完了: Cleared={result.ClearedReferenceCount}, "
-                + $"GUID='{result.AfterGuid}'");
-
-            return result;
-        }
-        catch (Exception exception)
-        {
-            Debug.LogException(
-                exception);
-
-            PrefabVariantMigrationLogEditor.WriteException(
-                exception);
-
-            if (!string.IsNullOrEmpty(
-                backupDirectory))
-            {
-                if (contentsRoot != null)
-                {
-                    PrefabUtility.UnloadPrefabContents(
-                        contentsRoot);
-
-                    contentsRoot =
-                        null;
-                }
-
-                RestoreBackup(
-                    sourcePath,
-                    backupDirectory);
-            }
-
-            AssetDatabase.Refresh();
-
-            result.AfterGuid =
-                AssetDatabase.AssetPathToGUID(
-                    sourcePath);
-
-            result.IsSuccess =
-                false;
-
-            result.Message =
-                "参照の解除に失敗しました。"
-                + " 元Prefabはバックアップから復元しています。"
-                + $"\n\n{exception.Message}";
-
-            return result;
-        }
-        finally
-        {
-            if (contentsRoot != null)
-            {
-                PrefabUtility.UnloadPrefabContents(
-                    contentsRoot);
-            }
-
-            EditorUtility.ClearProgressBar();
-        }
+            IsSuccess = false,
+            Message =
+                "参照解除機能は廃止されました。GameRoot内部参照はVariantのProperty Overrideとして保持します。"
+        };
     }
 
     /// <summary>
@@ -1144,6 +819,16 @@ internal static class PrefabVariantMigrationUtilityEditor
         ObjectIdentitySnapshot beforeSemanticSnapshot =
             CaptureSemanticIdentitySnapshot(sourcePrefab);
 
+        InternalReferenceSnapshot internalReferenceSnapshot =
+            CaptureInternalReferenceSnapshot(sourcePrefab);
+
+        result.CapturedInternalReferenceCount =
+            internalReferenceSnapshot.Records.Count;
+
+        PrefabVariantMigrationLogEditor.Info(
+            "InternalReference",
+            $"GameRoot内部参照Snapshot: {result.CapturedInternalReferenceCount} 件");
+
         ExternalReferenceSnapshot externalReferenceSnapshot =
             CaptureExternalReferenceSnapshot(
                 result.BeforeGuid,
@@ -1230,7 +915,9 @@ internal static class PrefabVariantMigrationUtilityEditor
                 sourcePrefab,
                 temporaryVariantPath,
                 basePrefab,
-                includedIndexPaths);
+                includedIndexPaths,
+                internalReferenceSnapshot,
+                result);
 
             ValidateTemporaryVariant(
                 temporaryVariantPath,
@@ -1351,7 +1038,8 @@ internal static class PrefabVariantMigrationUtilityEditor
             result.IsSuccess = true;
             result.Message =
                 "Prefab Variantへの移行が完了しました。"
-                + " GUIDは維持されています。";
+                + " GUIDは維持されています。"
+                + $"\nGameRoot内部参照 {result.RestoredInternalReferenceCount} 件を保持しました。";
 
             if (result.CapturedExternalReferenceCount > 0)
             {
@@ -1399,8 +1087,12 @@ internal static class PrefabVariantMigrationUtilityEditor
                 AssetDatabase.DeleteAsset(basePrefabPath);
             }
 
-            ReloadAffectedScenesIfNeeded(
-                externalReferenceSnapshot);
+            // Prefabまたは外部Assetを実際に変更した場合だけSceneを再読み込みします。
+            if (sourceReplaced || externalAssetsBackedUp)
+            {
+                ReloadAffectedScenesIfNeeded(
+                    externalReferenceSnapshot);
+            }
 
             result.AfterGuid = AssetDatabase.AssetPathToGUID(sourcePath);
             result.IsSuccess = false;
@@ -1708,6 +1400,14 @@ internal static class PrefabVariantMigrationUtilityEditor
             || !assetPath.StartsWith(
                 "Assets/",
                 StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // Recovery用Sceneは本番Assetではないため、外部参照修復の対象外とします。
+        if (assetPath.StartsWith(
+            RECOVERY_ASSET_DIRECTORY_PREFIX,
+            StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -2029,7 +1729,6 @@ internal static class PrefabVariantMigrationUtilityEditor
 
             while (property.Next(enterChildren))
             {
-                enterChildren = false;
 
                 if (property.propertyType != SerializedPropertyType.ObjectReference)
                 {
@@ -2062,11 +1761,12 @@ internal static class PrefabVariantMigrationUtilityEditor
 
                 AddIssue(
                     result,
-                    IssueSeverity.ERROR,
-                    "BaseからVariant専用Objectを参照しています",
+                    IssueSeverity.WARNING,
+                    "BaseからVariant専用Objectへの参照をVariant Overrideとして保持します",
                     $"'{GetDisplayPath(owner, root)}' の {component.GetType().Name}.{property.propertyPath} が "
                     + $"Variant側の '{GetDisplayPath(referencedTransform, root)}' を参照しています。"
-                    + " Base Prefabへ保持できない参照です。事前検証タブの参照解除機能でNone(null)へ変更できます。");
+                    + " Base Prefab単体ではこの参照を保持できないため、変換時に参照をSnapshotし、"
+                    + "完成したVariant側のProperty Overrideとして元の参照を復元します。None(null)には変更しません。");
             }
         }
     }
@@ -2088,6 +1788,337 @@ internal static class PrefabVariantMigrationUtilityEditor
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// GameRoot内に存在するSerialized Object参照を記録します。
+    /// Base/Variant分割後も元の参照関係を復元するために使用します。
+    /// </summary>
+    private static InternalReferenceSnapshot CaptureInternalReferenceSnapshot(
+        GameObject sourcePrefab)
+    {
+        InternalReferenceSnapshot snapshot =
+            new InternalReferenceSnapshot();
+
+        if (sourcePrefab == null)
+        {
+            return snapshot;
+        }
+
+        Transform root =
+            sourcePrefab.transform;
+
+        Component[] components =
+            root.GetComponentsInChildren<Component>(true);
+
+        for (int componentIndex = 0;
+            componentIndex < components.Length;
+            componentIndex++)
+        {
+            Component component =
+                components[componentIndex];
+
+            if (component == null
+                || component is Transform)
+            {
+                continue;
+            }
+
+            Type ownerType =
+                component.GetType();
+
+            int ownerOccurrenceIndex =
+                GetComponentTypeOccurrenceIndex(
+                    component,
+                    ownerType);
+
+            SerializedObject serializedObject =
+                new SerializedObject(component);
+
+            SerializedProperty property =
+                serializedObject.GetIterator();
+
+            bool enterChildren =
+                true;
+
+            while (property.Next(enterChildren))
+            {
+
+                UnityEngine.Object reference =
+                    null;
+
+                bool isExposedReference =
+                    false;
+
+                if (property.propertyType ==
+                    SerializedPropertyType.ObjectReference)
+                {
+                    reference =
+                        property.objectReferenceValue;
+                }
+                else if (property.propertyType ==
+                    SerializedPropertyType.ExposedReference)
+                {
+                    reference =
+                        property.exposedReferenceValue;
+
+                    isExposedReference =
+                        true;
+                }
+                else
+                {
+                    continue;
+                }
+
+                Transform targetTransform =
+                    GetReferencedTransform(reference);
+
+                if (targetTransform == null
+                    || (targetTransform != root
+                        && !targetTransform.IsChildOf(root)))
+                {
+                    continue;
+                }
+
+                InternalReferenceRecord record =
+                    new InternalReferenceRecord
+                    {
+                        OwnerNamePath = GetNamePath(
+                            component.transform,
+                            root),
+                        OwnerComponentType = ownerType,
+                        OwnerComponentOccurrenceIndex = ownerOccurrenceIndex,
+                        PropertyPath = property.propertyPath,
+                        IsExposedReference = isExposedReference,
+                        TargetNamePath = GetNamePath(
+                            targetTransform,
+                            root)
+                    };
+
+                if (reference is GameObject)
+                {
+                    record.TargetIsGameObject =
+                        true;
+                }
+                else if (reference is Component targetComponent)
+                {
+                    record.TargetComponentType =
+                        targetComponent.GetType();
+
+                    record.TargetComponentOccurrenceIndex =
+                        GetComponentTypeOccurrenceIndex(
+                            targetComponent,
+                            record.TargetComponentType);
+                }
+                else
+                {
+                    continue;
+                }
+
+                snapshot.Records.Add(
+                    record);
+            }
+        }
+
+        return snapshot;
+    }
+
+    /// <summary>
+    /// 変換前に記録したGameRoot内部参照を完成したVariant作業Instanceへ復元します。
+    /// Base側ComponentからVariant専用Objectへの参照はProperty Overrideとして記録されます。
+    /// </summary>
+    private static int RestoreInternalReferences(
+        GameObject workingRoot,
+        InternalReferenceSnapshot snapshot)
+    {
+        if (workingRoot == null
+            || snapshot == null)
+        {
+            return 0;
+        }
+
+        int restoredCount =
+            0;
+
+        Transform root =
+            workingRoot.transform;
+
+        for (int recordIndex = 0;
+            recordIndex < snapshot.Records.Count;
+            recordIndex++)
+        {
+            InternalReferenceRecord record =
+                snapshot.Records[recordIndex];
+
+            Transform ownerTransform =
+                FindByNamePath(
+                    root,
+                    record.OwnerNamePath);
+
+            if (ownerTransform == null)
+            {
+                throw new InvalidOperationException(
+                    $"内部参照のOwnerを変換後Variantから取得できませんでした: "
+                    + $"'{record.OwnerNamePath}'");
+            }
+
+            Component ownerComponent =
+                FindComponentByTypeOccurrence(
+                    ownerTransform.GetComponents<Component>(),
+                    record.OwnerComponentType,
+                    record.OwnerComponentOccurrenceIndex);
+
+            if (ownerComponent == null)
+            {
+                throw new InvalidOperationException(
+                    $"内部参照のOwner Componentを変換後Variantから取得できませんでした: "
+                    + $"Path='{record.OwnerNamePath}', "
+                    + $"Component='{record.OwnerComponentType?.Name}', "
+                    + $"Index={record.OwnerComponentOccurrenceIndex}");
+            }
+
+            Transform targetTransform =
+                FindByNamePath(
+                    root,
+                    record.TargetNamePath);
+
+            if (targetTransform == null)
+            {
+                throw new InvalidOperationException(
+                    $"内部参照のTargetを変換後Variantから取得できませんでした: "
+                    + $"'{record.TargetNamePath}'");
+            }
+
+            UnityEngine.Object targetObject;
+
+            if (record.TargetIsGameObject)
+            {
+                targetObject =
+                    targetTransform.gameObject;
+            }
+            else
+            {
+                targetObject =
+                    FindComponentByTypeOccurrence(
+                        targetTransform.GetComponents<Component>(),
+                        record.TargetComponentType,
+                        record.TargetComponentOccurrenceIndex);
+            }
+
+            if (targetObject == null)
+            {
+                throw new InvalidOperationException(
+                    $"内部参照のTarget Componentを変換後Variantから取得できませんでした: "
+                    + $"Path='{record.TargetNamePath}', "
+                    + $"Component='{record.TargetComponentType?.Name}', "
+                    + $"Index={record.TargetComponentOccurrenceIndex}");
+            }
+
+            SerializedObject serializedObject =
+                new SerializedObject(
+                    ownerComponent);
+
+            SerializedProperty property =
+                serializedObject.FindProperty(
+                    record.PropertyPath);
+
+            if (property == null)
+            {
+                throw new InvalidOperationException(
+                    $"内部参照のSerializedPropertyを変換後Variantから取得できませんでした: "
+                    + $"Owner='{record.OwnerNamePath}', "
+                    + $"Property='{record.PropertyPath}'");
+            }
+
+            UnityEngine.Object currentReference =
+                record.IsExposedReference
+                    ? property.exposedReferenceValue
+                    : property.objectReferenceValue;
+
+            if (currentReference == targetObject)
+            {
+                restoredCount++;
+                continue;
+            }
+
+            PrefabVariantMigrationLogEditor.Info(
+                "InternalReference",
+                $"Restore: Owner='{record.OwnerNamePath}', "
+                + $"Component='{record.OwnerComponentType.Name}', "
+                + $"Property='{record.PropertyPath}', "
+                + $"Target='{record.TargetNamePath}'");
+
+            if (record.IsExposedReference)
+            {
+                property.exposedReferenceValue =
+                    targetObject;
+            }
+            else
+            {
+                property.objectReferenceValue =
+                    targetObject;
+            }
+
+            serializedObject.ApplyModifiedPropertiesWithoutUndo();
+
+            EditorUtility.SetDirty(
+                ownerComponent);
+
+            if (PrefabUtility.IsPartOfPrefabInstance(
+                ownerComponent))
+            {
+                PrefabUtility.RecordPrefabInstancePropertyModifications(
+                    ownerComponent);
+            }
+
+            restoredCount++;
+        }
+
+        if (restoredCount != snapshot.Records.Count)
+        {
+            throw new InvalidOperationException(
+                $"GameRoot内部参照の復元件数が一致しません。"
+                + $" Captured={snapshot.Records.Count}, Restored={restoredCount}");
+        }
+
+        return restoredCount;
+    }
+
+    /// <summary>
+    /// 同じ型のComponentのうち対象Componentが何番目かを取得します。
+    /// </summary>
+    private static int GetComponentTypeOccurrenceIndex(
+        Component component,
+        Type componentType)
+    {
+        Component[] components =
+            component.transform.GetComponents<Component>();
+
+        int occurrenceIndex =
+            0;
+
+        for (int i = 0;
+            i < components.Length;
+            i++)
+        {
+            Component current =
+                components[i];
+
+            if (current == null
+                || current.GetType() != componentType)
+            {
+                continue;
+            }
+
+            if (current == component)
+            {
+                return occurrenceIndex;
+            }
+
+            occurrenceIndex++;
+        }
+
+        return -1;
     }
 
     /// <summary>
@@ -2189,7 +2220,9 @@ internal static class PrefabVariantMigrationUtilityEditor
         GameObject sourcePrefab,
         string temporaryVariantPath,
         GameObject basePrefab,
-        HashSet<string> includedIndexPaths)
+        HashSet<string> includedIndexPaths,
+        InternalReferenceSnapshot internalReferenceSnapshot,
+        ConversionResult conversionResult)
     {
         PrefabVariantMigrationLogEditor.Info(
             "VariantBuild",
@@ -2269,6 +2302,23 @@ internal static class PrefabVariantMigrationUtilityEditor
                 sourceRoot,
                 addedVariantRoots,
                 sourceToWorkingObjectMap);
+
+            /*
+             * Base生成時にVariant専用Objectを除去すると、Base側Componentから
+             * Variant専用Objectへの参照はBase Asset上では成立しないため失われます。
+             * 変換前に記録したGameRoot内部参照をここで復元し、
+             * Base -> Variant専用参照はVariantのProperty Overrideとして保持します。
+             */
+            conversionResult.RestoredInternalReferenceCount =
+                RestoreInternalReferences(
+                    workingRoot,
+                    internalReferenceSnapshot);
+
+            PrefabVariantMigrationLogEditor.Info(
+                "InternalReference",
+                $"GameRoot内部参照復元: "
+                + $"Captured={conversionResult.CapturedInternalReferenceCount}, "
+                + $"Restored={conversionResult.RestoredInternalReferenceCount}");
 
             ValidateNoSourceInstanceReferences(
                 sourceRoot,
@@ -2639,8 +2689,6 @@ internal static class PrefabVariantMigrationUtilityEditor
 
                 while (property.Next(enterChildren))
                 {
-                    enterChildren =
-                        false;
 
                     if (property.propertyType ==
                         SerializedPropertyType.ObjectReference)
@@ -2749,8 +2797,6 @@ internal static class PrefabVariantMigrationUtilityEditor
 
                 while (property.Next(enterChildren))
                 {
-                    enterChildren =
-                        false;
 
                     UnityEngine.Object reference =
                         null;
@@ -3808,7 +3854,7 @@ internal static class PrefabVariantMigrationUtilityEditor
 
         PrefabVariantMigrationLogEditor.Info(
             "ExternalReference",
-            "外部参照を修復した開いているSceneを再読み込みしました。");
+            "外部参照対象の開いているSceneを再読み込みしました。");
     }
 
     /// <summary>

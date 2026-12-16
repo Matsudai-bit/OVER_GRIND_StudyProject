@@ -24,7 +24,10 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
         "2. 共通化設定",
         "3. 事前検証",
         "4. 変換・結果",
-        "5. ログ"
+        "5. ログ",
+        "6. Scene移行",
+        "7. バックアップ",
+        "8. マニュアル"
     };
 
     /// <summary>
@@ -49,6 +52,9 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
 
     // 現在のタブ
     private int m_selectedTab;
+    [SerializeField] private PrefabVariantMigrationSceneEditor m_scenePanel;
+    private Vector2 m_manualScroll;
+    private Vector2 m_backupScroll;
 
     // 移行元Prefab
     private GameObject m_sourcePrefab;
@@ -130,6 +136,7 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
 
     private void OnDisable()
     {
+        if (m_scenePanel != null) DestroyImmediate(m_scenePanel);
         EditorPrefs.SetBool(
             AUTO_SAVE_LOG_EDITOR_PREF_KEY,
             m_autoSaveDebugLog);
@@ -164,6 +171,16 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
 
             case 4:
                 DrawLogTab();
+                break;
+            case 5:
+                if (m_scenePanel == null) m_scenePanel = CreateInstance<PrefabVariantMigrationSceneEditor>();
+                m_scenePanel.DrawPanel(asset => { SetSourcePrefab(asset); m_selectedTab = 0; });
+                break;
+            case 6:
+                PrefabVariantMigrationPresentationEditor.DrawBackups(ref m_backupScroll);
+                break;
+            case 7:
+                PrefabVariantMigrationPresentationEditor.DrawManual(ref m_manualScroll);
                 break;
         }
     }
@@ -232,7 +249,7 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
 
         GUI.Label(
             textRect,
-            "Prefab Variant Migration\n既存PrefabのGUIDを維持したままBase Prefab + Variant構成へ移行します",
+            "Prefab Variant Migration\nPrefab Asset / Scene InstanceからBase + Variant構成へ移行します",
             m_titleStyle);
 
         EditorGUILayout.Space(6.0f);
@@ -260,6 +277,11 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
     private void DrawTargetTab()
     {
         DrawSectionHeader("移行元Prefab");
+
+        if (GUILayout.Button("Scene Instanceから移行元を作成 / 接続を変更"))
+        {
+            m_selectedTab = 5;
+        }
 
         EditorGUILayout.HelpBox(
             "現在Stage固有として存在するRegular Prefabを指定します。このPrefabのAsset Pathと.metaは維持したままVariantへ変換します。",
@@ -492,123 +514,21 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
     }
 
     /// <summary>
-    /// BaseからVariant専用Objectへの参照解除UIを描画します。
+    /// BaseからVariant専用Objectへの内部参照保持方針を表示します。
     /// </summary>
     private void DrawReferenceFixSection()
     {
         DrawSectionHeader(
-            "参照エラーの解除");
+            "GameRoot内部参照の保持");
 
         EditorGUILayout.HelpBox(
-            "Baseへ含めるComponentが、Variant専用Objectを参照しています。\n"
-            + "この参照はBase Prefabへ移行できないため、対象フィールドの参照をNone(null)へ変更できます。",
-            MessageType.Error);
+            "Baseへ含めるComponentからVariant専用Objectへの参照を検出しています。\n"
+            + "これらはNone(null)へ変更しません。変換前に参照を記録し、"
+            + "完成したVariant側のProperty Overrideとして元の参照を復元します。",
+            MessageType.Info);
 
-        EditorGUILayout.HelpBox(
-            "参照を解除すると、そのフィールドを使用する処理やUnityEventが動作しなくなる可能性があります。\n"
-            + "実行前に確認ウィンドウを表示し、自動バックアップを作成します。",
-            MessageType.Warning);
-
-        using (new EditorGUI.DisabledScope(
-            m_sourcePrefab == null))
-        {
-            if (GUILayout.Button(
-                $"参照エラーを解除 "
-                + $"({m_analysisResult.InvalidBaseToVariantReferenceCount} 件)",
-                GUILayout.Height(32.0f)))
-            {
-                ExecuteReferenceFix();
-            }
-        }
-    }
-
-    /// <summary>
-    /// BaseからVariant専用Objectへの参照を確認後に解除します。
-    /// </summary>
-    private void ExecuteReferenceFix()
-    {
-        if (m_sourcePrefab == null
-            || m_analysisResult == null
-            || m_analysisResult.InvalidBaseToVariantReferenceCount <= 0)
-        {
-            return;
-        }
-
-        string sourcePath =
-            AssetDatabase.GetAssetPath(
-                m_sourcePrefab);
-
-        bool confirmed =
-            EditorUtility.DisplayDialog(
-                "参照エラーを解除します",
-                "Base側からVariant専用Objectへの参照をNone(null)へ変更します。\n\n"
-                + $"対象Prefab:\n{sourcePath}\n\n"
-                + $"解除する参照: "
-                + $"{m_analysisResult.InvalidBaseToVariantReferenceCount} 件\n\n"
-                + "この操作により、参照先を必要とする処理やUnityEventが動作しなくなる可能性があります。\n"
-                + "実行前に元Prefabと.metaを自動バックアップします。\n\n"
-                + "参照を解除してもよろしいですか？",
-                "参照を解除",
-                "キャンセル");
-
-        if (!confirmed)
-        {
-            return;
-        }
-
-        // 参照解除ではHierarchy構造を変更しないため、
-        // Index Pathで現在のBase選択状態を保持する
-        HashSet<string> includedIndexPaths =
-            CreateIncludedIndexPaths();
-
-        BeginOperationLog(
-            "ReferenceFix");
-
-        PrefabVariantMigrationUtilityEditor.ReferenceFixResult fixResult =
-            PrefabVariantMigrationUtilityEditor.ClearBaseToVariantReferences(
-                m_sourcePrefab,
-                includedIndexPaths);
-
-        fixResult.LogFilePath =
-            EndOperationLog(
-                fixResult.IsSuccess,
-                fixResult.Message);
-
-        if (!fixResult.IsSuccess)
-        {
-            EditorUtility.DisplayDialog(
-                "参照の解除に失敗しました",
-                fixResult.Message
-                + (string.IsNullOrEmpty(fixResult.LogFilePath)
-                    ? string.Empty
-                    : $"\n\nログ:\n{fixResult.LogFilePath}"),
-                "OK");
-
-            RunAnalysis();
-            return;
-        }
-
-        m_sourcePrefab =
-            AssetDatabase.LoadAssetAtPath<GameObject>(
-                sourcePath);
-
-        BuildHierarchyTree();
-
-        ApplyIncludedIndexPaths(
-            m_hierarchyRoot,
-            includedIndexPaths);
-
-        RunAnalysis();
-
-        EditorUtility.DisplayDialog(
-            "参照の解除が完了しました",
-            fixResult.Message
-            + $"\n\nGUID: {fixResult.AfterGuid}"
-            + $"\nバックアップ:\n{fixResult.BackupDirectory}"
-            + (string.IsNullOrEmpty(fixResult.LogFilePath)
-                ? string.Empty
-                : $"\nログ:\n{fixResult.LogFilePath}"),
-            "OK");
+        EditorGUILayout.LabelField(
+            $"Variant Overrideとして保持予定: {m_analysisResult.InvalidBaseToVariantReferenceCount} 件");
     }
 
     /// <summary>
@@ -1244,6 +1164,7 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
                     ? m_miniBoldStyle
                     : EditorStyles.label);
 
+            PrefabVariantMigrationPresentationEditor.Status(node.IncludedInBase ? "BASE" : "VARIANT", node.IncludedInBase ? 1 : 0, 70);
             GUILayout.FlexibleSpace();
 
             if (node.IsRoot)
@@ -1331,9 +1252,8 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
                     ? "変換可能: 警告内容を確認してください。"
                     : "変換可能: 基本検証を通過しています。";
 
-        EditorGUILayout.HelpBox(
-            status,
-            statusType);
+        PrefabVariantMigrationPresentationEditor.Status(status, result.HasErrors ? 3 : result.HasWarnings ? 2 : 1);
+        EditorGUILayout.HelpBox(status, statusType);
 
         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
         {
@@ -1362,7 +1282,7 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
                 $"重複名対象Object: {result.DuplicateSiblingGameObjectCount}");
 
             EditorGUILayout.LabelField(
-                $"解除可能な参照エラー: {result.InvalidBaseToVariantReferenceCount}");
+                $"Variant Overrideで保持する内部参照: {result.InvalidBaseToVariantReferenceCount}");
 
             EditorGUILayout.LabelField(
                 $"参照している外部Asset: {result.DependentPrefabOrSceneCount}");
@@ -1461,6 +1381,7 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
                 m_resultScroll,
                 GUILayout.MinHeight(180.0f));
 
+        PrefabVariantMigrationPresentationEditor.Status(result.IsSuccess ? "Prefab変換完了（動作保証なし）" : "変換失敗", result.IsSuccess ? 1 : 3);
         EditorGUILayout.HelpBox(
             result.Message,
             result.IsSuccess
@@ -1520,6 +1441,8 @@ public sealed class PrefabVariantMigrationEditor : EditorWindow
 
         if (result.IsSuccess)
         {
+            PrefabVariantMigrationPresentationEditor.Status($"内部参照処理: {result.RestoredInternalReferenceCount}/{result.CapturedInternalReferenceCount}", result.RestoredInternalReferenceCount == result.CapturedInternalReferenceCount ? 1 : 3);
+            PrefabVariantMigrationPresentationEditor.Status("Timeline専用検証・Scene再読み込み・ゲーム動作: 未検証", 2);
             EditorGUILayout.Space(4.0f);
             EditorGUILayout.LabelField(
                 "内部Local File ID比較",
