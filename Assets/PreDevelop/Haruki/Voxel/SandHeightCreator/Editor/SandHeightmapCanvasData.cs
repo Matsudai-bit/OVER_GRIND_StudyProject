@@ -47,7 +47,6 @@ public class SandHeightmapCanvasData
     private const int MAX_RESOLUTION = 512;                   // 最大解像度
     private const int MAX_UNDO_STEPS = 30;                    // Undo履歴の最大保持数
     private const float SETTLE_TRANSFER_RATE = 0.12f;         // 安息角崩し1ステップの移動割合
-    private const float DIAGONAL_FACTOR = 1.41421356f;        // 斜め方向の距離倍率（√2）
     private const float MIN_EXCESS_HEIGHT = 1e-4f;            // 崩し判定の最小超過高さ
     private const float CONE_SMOOTH_OFFSET = 0.0025f;         // 円錐先端を丸めるオフセット
     private const float CONE_PROFILE_SCALE = 0.95f;           // 円錐正規化係数
@@ -291,7 +290,6 @@ public class SandHeightmapCanvasData
             {
                 float u = (float)x / (m_resolution - 1);
 
-                // 3オクターブのノイズにうねりを加えて砂丘らしさを出す
                 float n = 0f;
                 float amp = 0.55f;
                 float f = freq;
@@ -314,7 +312,7 @@ public class SandHeightmapCanvasData
     }
 
     /// <summary>
-    /// 全体をガウシアン風のボックス平滑化で滑らかにします。
+    /// 全体を平滑化して滑らかにします。
     /// </summary>
     public void ApplyGlobalSmooth(int iterations)
     {
@@ -341,7 +339,11 @@ public class SandHeightmapCanvasData
     /// <summary>
     /// 全体を指定の安息角まで自然に崩します。
     /// </summary>
-    public void ApplyGlobalSettle(float reposeAngle, Vector2 referenceAreaSize, float referenceMaxHeight, int iterations)
+    /// <returns>
+    /// true：1箇所以上の砂が崩れて移動しました。
+    /// false：すべての斜面がすでに安息角以内に安定しています。
+    /// </returns>
+    public bool ApplyGlobalSettle(float reposeAngle, Vector2 referenceAreaSize, float referenceMaxHeight, int iterations)
     {
         float tanAngle = Mathf.Tan(reposeAngle * Mathf.Deg2Rad);
         float safeMaxHeight = Mathf.Max(0.01f, referenceMaxHeight);
@@ -352,7 +354,9 @@ public class SandHeightmapCanvasData
         float maxDiffZ = (tanAngle * dz) / safeMaxHeight;
         float maxDiffDiag = (tanAngle * Mathf.Sqrt(dx * dx + dz * dz)) / safeMaxHeight;
 
+        bool movedAny = false;
         int steps = Mathf.Max(1, iterations);
+
         for (int step = 0; step < steps; step++)
         {
             Array.Clear(m_workBuffer, 0, m_workBuffer.Length);
@@ -393,6 +397,8 @@ public class SandHeightmapCanvasData
                 break;
             }
 
+            movedAny = true;
+
             for (int i = 0; i < m_heights.Length; i++)
             {
                 m_heights[i] = Mathf.Clamp01(m_heights[i] + m_workBuffer[i]);
@@ -400,12 +406,13 @@ public class SandHeightmapCanvasData
 
             ClearBorderPixels();
         }
+
+        return movedAny;
     }
 
     /// <summary>
-    /// 外周付近の高さを 0 に向かってなだらかに減衰させます（砂山の縁が切り立つのを防ぐ）。
+    /// 外周付近の高さを 0 に向かってなだらかに減衰させます。
     /// </summary>
-    /// <param name="marginRatio">減衰を掛ける外周幅の割合（0.01〜0.5）。</param>
     public void ApplyEdgeFade(float marginRatio)
     {
         float margin = Mathf.Clamp(marginRatio, 0.01f, 0.5f);

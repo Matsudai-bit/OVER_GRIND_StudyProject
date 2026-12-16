@@ -9,6 +9,21 @@ using UnityEngine.Rendering;
 /// </summary>
 public class SandHeightmapSceneCanvas
 {
+    /// <summary>
+    /// 3D ブラシカーソルの表示状態。
+    /// </summary>
+    public enum BrushCursorVisualState
+    {
+        /// <summary>通常ブラシ。</summary>
+        CURSOR_NORMAL,
+        /// <summary>Shift反転（盛る⇔削る）。</summary>
+        CURSOR_INVERTED,
+        /// <summary>Alt一時滑らかブラシ。</summary>
+        CURSOR_SMOOTH,
+        /// <summary>ドラッグでブラシサイズ変更中。</summary>
+        CURSOR_RESIZING
+    }
+
     // ---- 定数 ----
     private const int MAX_MESH_RESOLUTION = 128;              // シーン表示メッシュの最大解像度
     private const int RAY_MARCH_STEPS = 128;                  // レイマーチングの分割ステップ数
@@ -37,7 +52,6 @@ public class SandHeightmapSceneCanvas
     /// <summary>
     /// 編集対象の GameObject を設定します。
     /// </summary>
-    /// <param name="target">シーン上の対象 GameObject。</param>
     public void SetTargetObject(GameObject target)
     {
         if (target != null && (!target.scene.IsValid() || EditorUtility.IsPersistent(target)))
@@ -64,10 +78,6 @@ public class SandHeightmapSceneCanvas
     /// <summary>
     /// シーン上に新しい編集用砂山オブジェクトを作成して対象に設定します。
     /// </summary>
-    /// <param name="data">初期形状に反映するハイトマップデータ。</param>
-    /// <param name="areaSizeXZ">サイズ（X幅, Z奥行き）。</param>
-    /// <param name="maxHeight">最大高さ。</param>
-    /// <returns>作成された GameObject。</returns>
     public GameObject CreateSceneTargetObject(SandHeightmapCanvasData data, Vector2 areaSizeXZ, float maxHeight)
     {
         GameObject go = new GameObject("SandHeightmap_Canvas");
@@ -186,14 +196,7 @@ public class SandHeightmapSceneCanvas
 
     /// <summary>
     /// シーンビューのワールドレイと砂山表面の交差点を計算し、対応する UV 座標を返します。
-    /// MeshCollider の再ベイクを行わず数学的に判定するためリアルタイムに動作します。
     /// </summary>
-    /// <param name="worldRay">シーンビューのマウス位置から伸びるワールドレイ。</param>
-    /// <param name="data">現在のハイトマップデータ。</param>
-    /// <param name="areaSizeXZ">サイズ（X幅, Z奥行き）。</param>
-    /// <param name="maxHeight">最大高さ。</param>
-    /// <param name="hitUv">ヒット位置の UV 座標（0〜1）。</param>
-    /// <param name="hitWorldPos">ヒット位置のワールド座標。</param>
     /// <returns>
     /// true：砂山または基準床面と交差しました。
     /// false：範囲外のため交差しませんでした。
@@ -259,7 +262,6 @@ public class SandHeightmapSceneCanvas
 
             if (p.y <= h)
             {
-                // 二分探索で表面との厳密な交点を求める
                 float lo = prevT;
                 float hi = currT;
                 for (int b = 0; b < BINARY_SEARCH_STEPS; b++)
@@ -284,7 +286,6 @@ public class SandHeightmapSceneCanvas
             prevT = currT;
         }
 
-        // 高さ0のフラット領域に対する床面フォールバック交差判定
         if (Mathf.Abs(localRay.direction.y) > 1e-5f)
         {
             float tGround = -localRay.origin.y / localRay.direction.y;
@@ -312,7 +313,7 @@ public class SandHeightmapSceneCanvas
         bool hasHoverHit,
         Vector2 hoverUv,
         float brushRadiusUv,
-        bool isInverted)
+        BrushCursorVisualState cursorState)
     {
         if (!HasValidTarget || data == null)
         {
@@ -327,13 +328,11 @@ public class SandHeightmapSceneCanvas
         Matrix4x4 prevMatrix = Handles.matrix;
         Handles.matrix = tr.localToWorldMatrix;
 
-        // 全体サイズ枠と基準床枠
         Handles.color = new Color(0.95f, 0.78f, 0.35f, 0.45f);
         Handles.DrawWireCube(new Vector3(0f, heightScale * 0.5f, 0f), new Vector3(sizeX, heightScale, sizeZ));
         Handles.color = new Color(0.95f, 0.78f, 0.35f, 0.85f);
         Handles.DrawWireCube(new Vector3(0f, 0f, 0f), new Vector3(sizeX, 0f, sizeZ));
 
-        // 対称軸ガイド
         if (symmetry != SandHeightmapCanvasData.SandSymmetryMode.SYMMETRY_NONE)
         {
             Handles.color = new Color(0.2f, 0.9f, 1.0f, 0.7f);
@@ -351,10 +350,9 @@ public class SandHeightmapSceneCanvas
 
         Handles.matrix = prevMatrix;
 
-        // 砂山表面に張り付く3Dブラシカーソル
         if (hasHoverHit)
         {
-            Color mainColor = isInverted ? new Color(1f, 0.35f, 0.25f, 0.95f) : new Color(0.2f, 1f, 0.55f, 0.95f);
+            Color mainColor = GetCursorColor(cursorState);
             DrawSurfaceBrushRing(tr, data, hoverUv, brushRadiusUv, sizeX, sizeZ, heightScale, mainColor);
 
             Color symColor = new Color(0.3f, 0.9f, 1f, 0.65f);
@@ -376,7 +374,7 @@ public class SandHeightmapSceneCanvas
     }
 
     /// <summary>
-    /// ツール管理用の一時マテリアル参照を整理します（シーンオブジェクト上の表示メッシュは維持します）。
+    /// ツール管理用の配列キャッシュを解放します。
     /// </summary>
     public void ReleaseEditorHandles()
     {
@@ -387,6 +385,25 @@ public class SandHeightmapSceneCanvas
     }
 
     // ---- 内部処理 ----
+    /// <summary>
+    /// ブラシ操作状態に応じたカーソル色を返します。
+    /// </summary>
+    private static Color GetCursorColor(BrushCursorVisualState state)
+    {
+        switch (state)
+        {
+            case BrushCursorVisualState.CURSOR_INVERTED:
+                return new Color(1f, 0.35f, 0.25f, 0.95f);
+            case BrushCursorVisualState.CURSOR_SMOOTH:
+                return new Color(0.25f, 0.78f, 1f, 0.95f);
+            case BrushCursorVisualState.CURSOR_RESIZING:
+                return new Color(1f, 0.88f, 0.2f, 0.98f);
+            case BrushCursorVisualState.CURSOR_NORMAL:
+            default:
+                return new Color(0.2f, 1f, 0.55f, 0.95f);
+        }
+    }
+
     /// <summary>
     /// 対象オブジェクトに既にツール生成メッシュが付いていれば再利用します。
     /// </summary>
