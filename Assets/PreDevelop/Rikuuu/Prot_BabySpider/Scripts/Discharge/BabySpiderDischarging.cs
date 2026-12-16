@@ -15,10 +15,10 @@ public class BabySpiderDischarging : StateBase<BabySpider>
     protected override void OnStartState()
     {
         // カウントダウンの初期化
-        m_countDown = Owner.Parameter.DischargeExplodeCountTime;
+        m_countDown = Owner.Parameter.DischargingTime;
 
         // 攻撃判定の有効化
-        Owner.AttackHitbox.EnableHitbox();
+        Owner.DischargeAttackHitbox.EnableHitbox();
     }
 
     /// <summary>
@@ -41,6 +41,8 @@ public class BabySpiderDischarging : StateBase<BabySpider>
         // 0以下になったら
         if (m_countDown <= 0.0f)
         {
+            // 放電攻撃判定を無効にする
+            Owner.DischargeAttackHitbox.DisableHitbox();
             // 爆発シーケンス状態に移行する
             Machine.ChangeState<BabySpiderDischargeExploding>();
         }

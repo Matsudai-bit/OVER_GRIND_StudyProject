@@ -81,7 +81,7 @@ public class BabySpiderElectricBlastCountingDown : StateBase<BabySpider>
             ).sqrMagnitude;
 
         // ”ÍˆÍ‚Ì2æ‚Æ”äŠr
-        float range = Owner.Parameter.ElectricChaseRange;
+        float range = Owner.Parameter.ElectricChaseFromCountDownRange;
         if (sqrDistance >= range * range)
         {
             // ’ÇÕó‘Ô‚É‘JˆÚ‚·‚é

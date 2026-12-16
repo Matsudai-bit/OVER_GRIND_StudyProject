@@ -2,6 +2,9 @@ using UnityEngine;
 
 public class BabySpiderDischargeExploding : StateBase<BabySpider>
 {
+    // カウントダウン
+    private float m_countDown = 0.0f;
+
     // ---------------------------------------------------------------
     // ステート共通処理
     // ---------------------------------------------------------------
@@ -11,6 +14,11 @@ public class BabySpiderDischargeExploding : StateBase<BabySpider>
     /// </summary>
     protected override void OnStartState()
     {
+        // カウントダウンの初期化
+        m_countDown = Owner.Parameter.DischargeExplodeTime;
+
+        // 攻撃判定の有効化
+        Owner.AttackHitbox.EnableHitbox();
     }
 
     /// <summary>
@@ -26,10 +34,18 @@ public class BabySpiderDischargeExploding : StateBase<BabySpider>
     /// <param name="deltaTime">前フレームからの経過時間</param>
     protected override void OnUpdate(float deltaTime)
     {
-        // 攻撃判定の無効化
-        Owner.AttackHitbox.DisableHitbox();
-        // 自身の削除
-        Object.Destroy(Owner.gameObject);
+        // カウントダウン ----------------------------------------------------------
+
+        // カウントを減らす
+        m_countDown -= deltaTime;
+        // 0以下になったら
+        if (m_countDown <= 0.0f)
+        {
+            // 攻撃判定を無効にする
+            Owner.AttackHitbox.DisableHitbox();
+            // 自身の削除
+            Object.Destroy(Owner.gameObject);
+        }
     }
 
     /// <summary>

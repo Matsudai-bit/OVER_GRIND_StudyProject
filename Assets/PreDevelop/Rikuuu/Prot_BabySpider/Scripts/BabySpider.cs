@@ -23,11 +23,14 @@ public class BabySpider : MonoBehaviour
 
     [Header("UŒ‚”»’è")]
     [SerializeField]
-    // UŒ‚”»’è
+    // ”š”­UŒ‚”»’è
     private AttackHitbox m_attackHitboxPrefab;
     [SerializeField]
-    // UŒ‚”»’è
+    // “d‰tUŒ‚”»’è
     private AttackHitbox m_chargedWaterHitboxPrefab;
+    [SerializeField]
+    // •ú“dUŒ‚”»’è
+    private AttackHitbox m_dichargeHitboxPrefab;
 
     [Header("qƒOƒ‚ƒ^ƒCƒv")]
     [SerializeField]
@@ -37,6 +40,8 @@ public class BabySpider : MonoBehaviour
     // ¶¬‚µ‚½UŒ‚”»’è
     public AttackHitbox AttackHitbox { get; private set; }
     public AttackHitbox ChargedAttackHitbox { get; private set; }
+    public AttackHitbox DischargeAttackHitbox { get; private set; }
+
 
     // ƒXƒe[ƒgƒ}ƒV[ƒ“
     private StateMachine<BabySpider> m_stateMachine;
@@ -63,13 +68,9 @@ public class BabySpider : MonoBehaviour
                 break;
 
             case BabySpiderType.CHARGED_WATER_BLAST:
-                m_stateMachine.ChangeState<BabySpiderChargedWaterBlastIdling>();
-                attackTransform.localScale =
-                    Vector3.one * Parameter.LiquidExplodeAttackRange;
-
                 // “d‰tUŒ‚”»’è‚Ì¶¬
                 ChargedAttackHitbox = Instantiate(
-                    m_chargedWaterHitboxPrefab, 
+                    m_chargedWaterHitboxPrefab,
                     transform
                 );
                 // “d‰tUŒ‚”»’è‚Ì–³Œø‰»
@@ -77,13 +78,27 @@ public class BabySpider : MonoBehaviour
                 // “d‰tUŒ‚”»’è‚ÌÀ•W‚ğ’²®
                 Vector3 chargeAttackHitboxPosition = transform.position;
                 chargeAttackHitboxPosition.y -= 0.75f;
-                ChargedAttackHitbox.transform.position = 
+                ChargedAttackHitbox.transform.position =
                     chargeAttackHitboxPosition;
 
+                m_stateMachine.ChangeState<BabySpiderChargedWaterBlastIdling>();
+                attackTransform.localScale =
+                    Vector3.one * Parameter.LiquidExplodeAttackRange;
                 break;
 
             case BabySpiderType.DISCHARGE:
-                m_stateMachine.ChangeState<BabySpiderDischarging>();
+                // •ú“dUŒ‚”»’è‚Ì¶¬
+                DischargeAttackHitbox = Instantiate(
+                    m_dichargeHitboxPrefab,
+                    transform
+                );
+                // •ú“dUŒ‚”»’è‚Ì–³Œø‰»
+                DischargeAttackHitbox.DisableHitbox();
+                // •ú“dUŒ‚”»’è‚ÌUŒ‚”ÍˆÍ‚ğw’è
+                DischargeAttackHitbox.transform.localScale =
+                    Vector3.one * Parameter.DischargeAttackRange;
+
+                m_stateMachine.ChangeState<BabySpiderDischargeIdling>();
                 attackTransform.localScale =
                     Vector3.one * Parameter.DischargeExplodeAttackRange;
                 break;
