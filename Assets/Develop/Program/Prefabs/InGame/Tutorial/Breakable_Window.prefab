@@ -476,13 +476,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 354127770255872496}
   serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalRotation: {x: 0, y: 1, z: 0, w: 0}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 6358694663542866664}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 180, z: 0}
 --- !u!33 &88358905065945312
 MeshFilter:
   m_ObjectHideFlags: 0
@@ -3084,7 +3084,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 4037131064287714479}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalRotation: {x: 0, y: 1, z: 0, w: 0}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -3156,7 +3156,7 @@ Transform:
   - {fileID: 6289089494694213130}
   - {fileID: 7053139529890566697}
   m_Father: {fileID: 6358694663542866664}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 180, z: 0}
 --- !u!1 &4374605994742341303
 GameObject:
   m_ObjectHideFlags: 0
@@ -4013,6 +4013,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 426b79c732584c9f8695302a89a927d1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BreakWindow
+  m_destroyedEvent:
+    m_PersistentCalls:
+      m_Calls: []
   m_requiredDamage: 30
   m_breakableRoots:
   - {fileID: 6348145122926274981}
