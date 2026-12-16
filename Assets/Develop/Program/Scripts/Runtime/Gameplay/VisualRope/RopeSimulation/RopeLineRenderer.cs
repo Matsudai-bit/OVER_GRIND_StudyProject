@@ -15,7 +15,7 @@ public sealed class RopeLineRenderer : RopeVisualRenderer
     public override void Draw(Vector3[] positions, float radius)
     {
         if (m_lineRenderer == null) m_lineRenderer = GetComponent<LineRenderer>();
-        if (!isActiveAndEnabled || positions == null || positions.Length < 2) { Clear(); return; }
+        if (!enabled || !gameObject.activeInHierarchy || positions == null || positions.Length < 2) { Clear(); return; }
         m_lineRenderer.useWorldSpace = true;
         m_lineRenderer.widthMultiplier = radius * 2f;
         m_lineRenderer.positionCount = positions.Length;

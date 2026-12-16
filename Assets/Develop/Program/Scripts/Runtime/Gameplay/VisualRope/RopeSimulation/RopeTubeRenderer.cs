@@ -36,7 +36,7 @@ public sealed class RopeTubeRenderer : RopeVisualRenderer
     /// <inheritdoc/>
     public override void Draw(Vector3[] positions, float radius)
     {
-        if (!isActiveAndEnabled || positions == null || positions.Length < 2) { Clear(); return; }
+        if (!enabled || !gameObject.activeInHierarchy || positions == null || positions.Length < 2) { Clear(); return; }
         int sides = Mathf.Clamp(m_radialSegments, 3, 32);
         EnsureMesh(positions.Length, sides);
         int stride = sides + 1;
@@ -96,7 +96,12 @@ public sealed class RopeTubeRenderer : RopeVisualRenderer
     private void OnDestroy()
     {
         Clear();
-        if (m_mesh != null) Destroy(m_mesh);
+        if (m_mesh != null)
+        {
+            // EditModeの一時プレビューでもメッシュを確実に破棄する。
+            if (Application.isPlaying) Destroy(m_mesh);
+            else DestroyImmediate(m_mesh);
+        }
     }
 
     /// <summary>粒子数・円周分割数が変わった時だけメッシュの構造を再生成します。</summary>
@@ -105,7 +110,7 @@ public sealed class RopeTubeRenderer : RopeVisualRenderer
         if (m_meshFilter == null) m_meshFilter = GetComponent<MeshFilter>();
         if (m_mesh == null)
         {
-            m_mesh = new Mesh { name = "Visual Rope Runtime Mesh" };
+            m_mesh = new Mesh { name = "Visual Rope Runtime Mesh", hideFlags = HideFlags.DontSave };
             m_mesh.MarkDynamic();
         }
         if (m_ringCount == ringCount && m_cachedRadialSegments == sides) return;
