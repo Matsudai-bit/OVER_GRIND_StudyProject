@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
+using Unity.Behavior;
 
 /// <summary>
 /// フェーズごとのBehavior Graph実行オブジェクトを管理します。
@@ -40,6 +41,9 @@ public sealed class BossBehaviorController : MonoBehaviour
     // 現在使用しているBehavior Graph実行オブジェクト
     private GameObject m_currentBehaviorObject;
 
+    // 一時的に停止したAgentと対象フェーズ
+    private readonly Dictionary<BossPhaseID, List<BehaviorGraphAgent>> m_stoppedAgents = new();
+
     /// <summary>
     /// 使用するフェーズのBehavior Graphへ切り替えます。
     /// </summary>
@@ -63,10 +67,36 @@ public sealed class BossBehaviorController : MonoBehaviour
                 m_currentBehaviorObject = entry.BehaviorObject;
             }
         }
+
+        if (m_stoppedAgents.TryGetValue(phaseID, out var stopped))
+        {
+            foreach (var agent in stopped)
+                if (agent != null) agent.enabled = true;
+            m_stoppedAgents.Remove(phaseID);
+        }
+    }
+
+    /// <summary>指定フェーズのGraphだけを実際に停止します。GameObjectは無効化しません。</summary>
+    /// <param name="phaseID">停止対象フェーズ。</param>
+    public void StopBehaviorExecution(BossPhaseID phaseID)
+    {
+        if (m_stoppedAgents.ContainsKey(phaseID)) return;
+        var stopped = new List<BehaviorGraphAgent>();
+        foreach (var entry in m_phaseBehaviors)
+        {
+            if (entry == null || entry.PhaseID != phaseID || entry.BehaviorObject == null) continue;
+            foreach (var agent in entry.BehaviorObject.GetComponentsInChildren<BehaviorGraphAgent>(true))
+            {
+                if (agent == null || !agent.enabled) continue;
+                agent.enabled = false;
+                stopped.Add(agent);
+            }
+        }
+        m_stoppedAgents.Add(phaseID, stopped);
     }
 
     /// <summary>
-    /// 現在のBehavior Graphを停止します。
+    /// 現在のBehavior Graphを停止します（従来互換）。
     /// </summary>
     public void StopBehavior()
     {

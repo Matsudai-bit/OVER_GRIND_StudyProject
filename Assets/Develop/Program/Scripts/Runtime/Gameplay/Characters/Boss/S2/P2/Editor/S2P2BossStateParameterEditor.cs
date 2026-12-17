@@ -18,7 +18,7 @@ public sealed class S2P2BossStateParameterEditor : Editor
             EditorUi.Number(serializedObject.FindProperty("m_idleDuration"), "再評価待機 (s)", 0f);
             EditorUi.Note("次の地上行動を再評価するまでの時間。");
         }
-        using (EditorUi.Card("方向転換 · Turn（次工程）", Tone.DETAIL))
+        using (EditorUi.Card("方向転換 · Turn", Tone.DETAIL))
         {
             EditorUi.Number(serializedObject.FindProperty("m_turnTolerance"), "正面許容角・片側 (°)", 0f, 180f);
             EditorUi.Number(serializedObject.FindProperty("m_turnAnglePerLoop"), "1ループ回転量 (°)", 0.01f);
@@ -37,7 +37,7 @@ public sealed class S2P2BossStateParameterEditor : Editor
         m_help = EditorGUILayout.Foldout(m_help, "使い方 / 注意事項", true);
         if (m_help) EditorUi.ManualSection("設定手順", Tone.NEUTRAL,
             "Phase2RootのS2P2BossReferencesにこのAssetを登録します。",
-            "待機とのけ反りの設定は第1段階から利用します。方向転換・ダウン本体は後続実装です。",
+            "待機とのけ反りは工程1、方向転換は工程3から利用します。ダウン本体は工程6で接続予定です。",
             "変更はUnity標準のUndo/Redoに対応します。");
     }
 }
