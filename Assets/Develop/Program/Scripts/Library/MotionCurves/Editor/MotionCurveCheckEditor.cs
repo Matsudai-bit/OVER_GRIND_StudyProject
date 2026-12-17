@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Text;
+using System.Collections.Generic;
+using OverGrind.EditorUI;
 using UnityEditor;
 using UnityEngine;
 
@@ -14,18 +16,35 @@ namespace MotionCurves.EditorTools
         [MenuItem(MENU)]
         public static void Run()
         {
+            EditorCheckReportEditor.Open("Motion Curve Checks", CollectChecks);
+        }
+
+        /// <summary>各検証を個別に実行し、失敗時も他の項目を確認します。</summary>
+        private static List<EditorCheckReportEditor.Result> CollectChecks()
+        {
+            var results = new List<EditorCheckReportEditor.Result>();
             var asset = ScriptableObject.CreateInstance<MotionCurveAsset>();
             try
             {
-                CheckEvaluation(asset);
-                CheckExcursion(asset);
-                CheckCurveEdit();
-                CheckPlayback(asset);
-                CheckImport();
-                Debug.Log("[MotionCurve] 全ロジックチェック成功。モデルプレビュー・実Animatorは別途確認してください。");
+                EditorCheckReportEditor.Check(results, "6軸姿勢評価", () => CheckEvaluation(asset));
+                EditorCheckReportEditor.Check(results, "往復変位・均一縮尺", () => CheckExcursion(asset));
+                EditorCheckReportEditor.Check(results, "フレーム / 秒の接線・形状変換", CheckCurveEdit);
+                EditorCheckReportEditor.Check(results, "フレームスナップ・目盛り", CheckTimeline);
+                EditorCheckReportEditor.Check(results, "再生終了・割り込み", () => CheckPlayback(asset));
+                EditorCheckReportEditor.Check(results, "Maya JSON読込・単位変換", CheckImport);
             }
-            catch (Exception exception) { Debug.LogException(exception); }
             finally { UnityEngine.Object.DestroyImmediate(asset); }
+            return results;
+        }
+
+        /// <summary>端点、フレーム丸め、短い区間のグラフ目盛りを確認します。</summary>
+        private static void CheckTimeline()
+        {
+            Require(Mathf.Abs(MotionCurveTimelineEditor.SnapTime(0.26f, 10f, true) - 0.3f) < 0.0001f, "フレーム丸め");
+            Require(Mathf.Abs(MotionCurveTimelineEditor.SnapTime(0.26f, 10f, false) - 0.26f) < 0.0001f, "サブフレーム保持");
+            Require(MotionCurveTimelineEditor.SnapTime(1f, 10.5f, true) == 1f, "非整数の最終フレーム");
+            Require(MotionCurveTimelineEditor.GetTickStep(120f, true, 400f) >= 1f, "フレーム目盛り");
+            Require(MotionCurveTimelineEditor.GetTickStep(0.2f, false, 400f) > 0f, "秒目盛り");
         }
 
         private static void CheckEvaluation(MotionCurveAsset asset)

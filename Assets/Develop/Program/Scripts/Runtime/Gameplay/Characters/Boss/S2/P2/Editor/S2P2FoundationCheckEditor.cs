@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using OverGrind.EditorUI;
 using UnityEditor;
 using UnityEngine;
 
@@ -12,24 +13,23 @@ public static class S2P2FoundationCheckEditor
     [MenuItem(MENU_PATH)]
     private static void RunChecks()
     {
+        EditorCheckReportEditor.Open("Boss2 P2 Foundation Checks", CollectChecks);
+    }
+
+    /// <summary>各項目を独立して実行し、結果を返します。</summary>
+    private static List<EditorCheckReportEditor.Result> CollectChecks()
+    {
+        var results = new List<EditorCheckReportEditor.Result>();
         var parameters = ScriptableObject.CreateInstance<S2P2BossDecisionParameterAsset>();
         try
         {
-            CheckGround(parameters);
-            CheckWall(parameters);
-            CheckPriority();
-            CheckShuffleBag();
-            Debug.Log("[S2P2 Foundation] 全ロジックチェック成功。Animator/StateMachine/物理の検証は別途PlayModeで実施してください。");
+            EditorCheckReportEditor.Check(results, "地上行動選択", () => CheckGround(parameters));
+            EditorCheckReportEditor.Check(results, "壁行動選択・フォールバック", () => CheckWall(parameters));
+            EditorCheckReportEditor.Check(results, "割り込み優先度", CheckPriority);
+            EditorCheckReportEditor.Check(results, "ShuffleBag 一巡抽選", CheckShuffleBag);
         }
-        catch (Exception exception)
-        {
-            Debug.LogException(exception);
-        }
-        finally
-        {
-            // 検証用Assetはファイル保存せず、必ず破棄する。
-            UnityEngine.Object.DestroyImmediate(parameters);
-        }
+        finally { UnityEngine.Object.DestroyImmediate(parameters); }
+        return results;
     }
 
     /// <summary>地上行動の確率と連続踏みつけ禁止を確認します。</summary>

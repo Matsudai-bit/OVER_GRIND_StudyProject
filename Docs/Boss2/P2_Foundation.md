@@ -37,6 +37,15 @@
 10. S2P2BossReferencesのコンテキストメニュー「P2 参照を検証」で、参照の不足を確認します。後段の攻撃用Transformが未配置の場合は未設定警告が出ます。
 11. PHASE_2のAnimatorをBossAnimationControllerに設定します。次のセクションの暫定Animator接続を作ってからPlayModeを開始してください。
 
+### Inspectorの使い方（Editor UI改善版）
+
+- Decision Parameters: 地上選択と壁の条件付き確率を百分率で編集し、全候補が使える場合の実効確率を色付きバーで表示します。クールタイムは秒単位です。
+- State Parameters: 待機・方向転換（次工程）・ダウン（次工程）・安全用タイムアウトを別カードで表示。
+- Animation Parameters: 任意の検証用Animator Controllerを指定すると、選択Layer内のフルパス候補を選択でき、存在チェックを表示します。検証用ControllerはAssetの追加パラメータではありません。
+- S2P2BossReferences: 必須パラメータ・個別の弱点ケーブル・壁地点・ワイヤー・後続工程の演出地点を分類。ID・弱点部位の重複や参照不足を表示。配列の4要素化とID振り直しは明示操作・確認後のみ行います。
+- Tools > OVER GRIND > Boss2 > P2 > Run Foundation Checks: 専用結果ウィンドウで項目別の成功・失敗を確認します。
+- Light/Dark Themeに合わせた共通Editor UIを使用。ゲーム側のSerializedField名、既定値、ランタイム処理は変更していません。
+
 ## 3. Animator接続
 
 Animation Parametersで以下のフルパスを設定します（初期名は仮称、既存Controllerに合わせ変更可）。
@@ -139,4 +148,4 @@ Tools > OVER GRIND > Boss2 > P2 > Run Foundation Checks を実行します。
 
 次の実装順は確定設計の通りです。まず共通MotionCurveランタイム・Maya正規化JSON・Unityプレビュー編集ツールを作り、方向転換と弱点数別の移動アニメーションへ適用する予定です。その後、各攻撃・ワイヤー・波・子蜘蛛発射につなげます。
 
-現環境にはUnity、C#コンパイラがないため、ソースは既存APIとの静的照合・ファイル検査のみ実施しています。Editorチェックコードは同梱ですがUnity上での実行は未検証です。既存ソースの変更、Scene/Prefab/Animator Asset作成は行っていません。
+現環境にはUnity、C#コンパイラがないため、ソースは既存APIとの静的照合・ファイル検査のみ実施しています。Editorチェックコードは同梱ですがUnity上での実行は未検証です。既存ランタイムソースの変更、Scene/Prefab/Animator Asset作成は行っていません。

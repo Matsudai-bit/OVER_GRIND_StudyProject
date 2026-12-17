@@ -1,5 +1,7 @@
 ﻿using System;
 using System.IO;
+using OverGrind.EditorUI;
+using Tone = OverGrind.EditorUI.EditorUi.Tone;
 using UnityEditor;
 using UnityEngine;
 
@@ -13,11 +15,6 @@ namespace MotionCurves.EditorTools
         private const string LAST_IMPORT_DIR = "MotionCurve.Editor.LastImportDirectory";
         private const float MIN_DURATION = 0.001f;
         private static readonly string[] AXIS_NAMES = { "移動 X", "移動 Y", "移動 Z", "回転 X", "回転 Y", "回転 Z" };
-        private static readonly Color[] AXIS_COLORS =
-        {
-            new Color(0.95f, 0.32f, 0.34f), new Color(0.30f, 0.80f, 0.39f), new Color(0.29f, 0.61f, 1f)
-        };
-
         // 保存済みの対象と、未保存の作業コピー
         [SerializeField] private MotionCurveAsset m_source;
         private MotionCurveAsset m_draft;
@@ -27,7 +24,10 @@ namespace MotionCurves.EditorTools
         [SerializeField] private int m_axisIndex;
         private int m_keyIndex;
         private Vector2 m_scroll;
-        private bool m_mappingFoldout;
+        [SerializeField] private bool m_snapFrames = true;
+        private bool m_previewSettingsOpen;
+        private bool m_curveAdvancedOpen;
+        private readonly MotionCurveTimelineEditor m_timeline = new MotionCurveTimelineEditor();
         private bool m_keyFoldout = true;
         // Maya軸対応（個別設定）
         [SerializeField] private MotionCurveImportAxis[] m_positionMapping =
@@ -60,6 +60,9 @@ namespace MotionCurves.EditorTools
         private float m_rangeMin;
         private float m_rangeMax;
         private bool m_isValid;
+        private bool m_validationDirty = true;
+        private readonly string[] m_axisErrors = new string[MotionCurveAsset.AXIS_COUNT];
+        private readonly Vector2[] m_axisRanges = new Vector2[MotionCurveAsset.AXIS_COUNT];
         private string m_validationError = string.Empty;
         private string m_message = string.Empty;
         private MessageType m_messageType = MessageType.Info;
@@ -70,17 +73,28 @@ namespace MotionCurves.EditorTools
         {
             var window = GetWindow<MotionCurveEditor>();
             window.titleContent = new GUIContent("Motion Curve");
-            window.minSize = new Vector2(650f, 520f);
+            window.minSize = new Vector2(900f, 620f);
+        }
+
+        /// <summary>Inspectorから指定Assetの編集を開始します。未保存の作業は確認してから切り替えます。</summary>
+        public static void OpenAsset(MotionCurveAsset asset)
+        {
+            if (asset == null) return;
+            var window = GetWindow<MotionCurveEditor>();
+            if (window.m_source != asset && window.ConfirmDiscard()) window.LoadDraft(asset);
+            window.m_tab = 0;
+            window.Show();
         }
 
         private void OnEnable()
         {
             titleContent = new GUIContent("Motion Curve");
-            minSize = new Vector2(650f, 520f);
+            minSize = new Vector2(900f, 620f);
             saveChangesMessage = "Motion Curveの編集内容が保存されていません。";
             if (m_positionMapping == null || m_positionMapping.Length != 3) m_positionMapping = NewIdentityMapping();
             if (m_rotationMapping == null || m_rotationMapping.Length != 3) m_rotationMapping = NewIdentityMapping();
             m_axisIndex = Mathf.Clamp(m_axisIndex, 0, 5);
+            m_tab = Mathf.Clamp(m_tab, 0, 3);
             m_timeUnit = Mathf.Clamp(m_timeUnit, 0, 2);
             m_draft = MotionCurveEditorUtility.CloneDraft(m_source);
             string checkpoint = SessionState.GetString(SESSION_DRAFT, string.Empty);
@@ -105,9 +119,12 @@ namespace MotionCurves.EditorTools
             EditorApplication.playModeStateChanged += HandlePlayModeChange;
         }
 
+        private void OnLostFocus() => m_timeline.FinishDrag();
+
         private void OnDisable()
         {
             StopPlayback();
+            m_timeline.FinishDrag();
             AssemblyReloadEvents.beforeAssemblyReload -= SaveReloadCheckpoint;
             Undo.undoRedoPerformed -= HandleUndoRedo;
             EditorApplication.playModeStateChanged -= HandlePlayModeChange;
@@ -116,144 +133,261 @@ namespace MotionCurves.EditorTools
             m_draft = null;
         }
 
+        /// <summary>データ、編集、読込、検証、マニュアルを分類して描画します。</summary>
         private void OnGUI()
         {
             if (m_draft == null) return;
+            EditorUi.Title("Motion Curve Editor", "アニメーションに合わせて移動・回転を調整");
+            DrawAssetControls();
+            int nextTab = GUILayout.Toolbar(m_tab, new[] { "編集 / プレビュー", "Maya読込", "検証", "マニュアル" });
+            if (nextTab != m_tab)
+            {
+                m_timeline.FinishDrag();
+                m_tab = nextTab;
+                if (m_tab != 0) StopPlayback();
+                m_scroll = Vector2.zero;
+            }
+            if (!string.IsNullOrEmpty(m_message)) EditorGUILayout.HelpBox(m_message, m_messageType);
+            if (!m_isValid) EditorGUILayout.HelpBox(m_validationError, MessageType.Error);
+
             m_scroll = EditorGUILayout.BeginScrollView(m_scroll);
             try
             {
-                EditorGUILayout.LabelField("Motion Curve Editor", EditorStyles.boldLabel);
-                m_tab = GUILayout.Toolbar(m_tab, new[] { "カーブ編集 / プレビュー", "マニュアル" });
-                if (m_tab == 1)
+                switch (m_tab)
                 {
-                    StopPlayback();
-                    MotionCurveEditorManual.Draw();
-                    return;
-                }
-                DrawAssetControls();
-                EditorGUILayout.Space(5f);
-                DrawImportMapping();
-                if (!string.IsNullOrEmpty(m_message))
-                    EditorGUILayout.HelpBox(m_message, m_messageType);
-                if (!m_isValid)
-                    EditorGUILayout.HelpBox(m_validationError, MessageType.Error);
-
-                bool wide = position.width >= 980f;
-                if (wide) EditorGUILayout.BeginHorizontal();
-                try
-                {
-                    EditorGUILayout.BeginVertical(wide ? GUILayout.Width(position.width * 0.43f) : GUILayout.ExpandWidth(true));
-                    try { DrawCurveControls(); }
-                    finally { EditorGUILayout.EndVertical(); }
-
-                    EditorGUILayout.BeginVertical(GUILayout.ExpandWidth(true));
-                    try { DrawPreviewControls(); }
-                    finally { EditorGUILayout.EndVertical(); }
-                }
-                finally
-                {
-                    if (wide) EditorGUILayout.EndHorizontal();
+                    case 0:
+                        DrawEditWorkspace();
+                        break;
+                    case 1:
+                        DrawImportMapping();
+                        break;
+                    case 2:
+                        DrawValidation();
+                        break;
+                    default:
+                        MotionCurveEditorManual.Draw();
+                        break;
                 }
             }
-            finally
+            finally { EditorGUILayout.EndScrollView(); }
+            DrawSaveControls();
+        }
+
+        private void DrawEditWorkspace()
+        {
+            // 幅が狭い場合は縦に並べ、どちらもスクロールできるようにします。
+            bool wide = position.width >= 900f;
+            if (wide) EditorGUILayout.BeginHorizontal();
+            try
             {
-                EditorGUILayout.EndScrollView();
+                EditorGUILayout.BeginVertical(wide ? GUILayout.Width(position.width * .49f) : GUILayout.ExpandWidth(true));
+                try
+                {
+                    DrawTimingControls();
+                    using (EditorUi.Card("カーブ編集 · 6軸", Tone.BASIC)) DrawCurveControls();
+                }
+                finally { EditorGUILayout.EndVertical(); }
+                EditorGUILayout.BeginVertical(GUILayout.ExpandWidth(true));
+                try { using (EditorUi.Card("動作プレビュー", Tone.REFERENCE)) DrawPreviewControls(); }
+                finally { EditorGUILayout.EndVertical(); }
+            }
+            finally { if (wide) EditorGUILayout.EndHorizontal(); }
+        }
+
+        /// <summary>作業コピーの出典と現在の保存状況を常時表示します。</summary>
+        private void DrawAssetControls()
+        {
+            using (EditorUi.Card("操作対象", Tone.REFERENCE))
+            {
+                EditorGUI.BeginChangeCheck();
+                var selected = (MotionCurveAsset)EditorGUILayout.ObjectField(
+                    new GUIContent("対象Asset", "保存済みAssetを作業コピーへ読み込みます。"),
+                    m_source, typeof(MotionCurveAsset), false);
+                if (EditorGUI.EndChangeCheck() && selected != m_source && ConfirmDiscard())
+                    LoadDraft(selected);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (EditorUi.Button("新規データ", Tone.BASIC) && ConfirmDiscard())
+                    {
+                        LoadDraft(null);
+                        hasUnsavedChanges = true;
+                    }
+                    if (EditorUi.Button("Maya JSON読込へ", Tone.DETAIL))
+                    { m_tab = 1; StopPlayback(); }
+                    if (m_source != null && EditorUi.Button("Projectで表示", Tone.REFERENCE))
+                        EditorGUIUtility.PingObject(m_source);
+                }
+                EditorUi.Note((hasUnsavedChanges ? "未保存の変更あり" : m_source == null ? "新規作業データ" : "保存済み・変更なし") +
+                    (string.IsNullOrEmpty(m_draft.SourceLabel) ? "" : "  /  " + m_draft.SourceLabel));
             }
         }
 
-        /// <summary>作業コピー、保存、JSON読み込み操作を表示します。</summary>
-        private void DrawAssetControls()
+        /// <summary>保存操作を常に画面下部に置きます。</summary>
+        private void DrawSaveControls()
         {
-            EditorGUILayout.LabelField("データ", EditorStyles.boldLabel);
-            EditorGUI.BeginChangeCheck();
-            var selected = (MotionCurveAsset)EditorGUILayout.ObjectField(
-                new GUIContent("対象Asset", "既存のMotionCurveアセットを作業コピーへ読み込みます。"),
-                m_source, typeof(MotionCurveAsset), false);
-            if (EditorGUI.EndChangeCheck() && selected != m_source && ConfirmDiscard())
-                LoadDraft(selected);
-
-            using (new EditorGUILayout.HorizontalScope())
+            using (EditorUi.Card("保存 / 作業コピー", hasUnsavedChanges ? Tone.WARNING : Tone.SUCCESS))
             {
-                if (GUILayout.Button("新規データ") && ConfirmDiscard())
+                if (!m_isValid) EditorUi.Note("保存するには検証タブのエラーを修正してください。");
+                using (new EditorGUILayout.HorizontalScope())
                 {
-                    LoadDraft(null);
-                    hasUnsavedChanges = true;
-                }
-                if (GUILayout.Button("Maya JSON読込") && ConfirmDiscard())
-                    ImportJson();
-                using (new EditorGUI.DisabledScope(!m_isValid))
-                {
-                    if (GUILayout.Button("新規Asset保存")) TrySave(true);
-                    using (new EditorGUI.DisabledScope(m_source == null || !hasUnsavedChanges))
-                        if (GUILayout.Button("既存Assetへ適用")) TrySave(false);
-                }
-                using (new EditorGUI.DisabledScope(!hasUnsavedChanges))
-                    if (GUILayout.Button("変更取消") && ConfirmDiscard()) LoadDraft(m_source);
-            }
-            EditorGUILayout.LabelField("状態", hasUnsavedChanges ? "未保存の作業コピー" : "保存済み / 変更なし");
-            if (!string.IsNullOrEmpty(m_draft.SourceLabel))
-                EditorGUILayout.LabelField(m_draft.SourceLabel, EditorStyles.wordWrappedMiniLabel);
-
-            EditorGUI.BeginChangeCheck();
-            float duration = EditorGUILayout.DelayedFloatField("基準時間 (秒)", m_draft.DurationSeconds);
-            float fps = EditorGUILayout.DelayedFloatField("基準FPS", m_draft.FrameRate);
-            if (EditorGUI.EndChangeCheck())
-            {
-                if (!MotionCurveAxis.IsFinite(duration) || duration < MIN_DURATION ||
-                    !MotionCurveAxis.IsFinite(fps) || fps <= 0)
-                    SetMessage("基準時間とFPSは有限の正数にしてください。", MessageType.Error);
-                else
-                {
-                    Undo.RecordObject(m_draft, "Motion Curve Timing");
-                    m_draft.SetTiming(duration, fps);
-                    MarkChanged();
+                    using (new EditorGUI.DisabledScope(!m_isValid))
+                    {
+                        if (EditorUi.Button("新規Asset保存", Tone.SUCCESS)) TrySave(true);
+                        using (new EditorGUI.DisabledScope(m_source == null || !hasUnsavedChanges))
+                            if (EditorUi.Button("既存Assetへ適用", Tone.SUCCESS)) TrySave(false);
+                    }
+                    using (new EditorGUI.DisabledScope(!hasUnsavedChanges))
+                        if (EditorUi.Button("変更取消", Tone.ERROR) && ConfirmDiscard()) LoadDraft(m_source);
                 }
             }
-            using (new EditorGUI.DisabledScope(m_clip == null || m_clip.length < MIN_DURATION))
+        }
+
+        /// <summary>実Clipの時間と保存用の基準時間を区別して表示します。</summary>
+        private void DrawTimingControls()
+        {
+            using (EditorUi.Card("時間 · フレーム / 秒", Tone.BASIC))
             {
-                if (GUILayout.Button("選択Clipから基準時間 / FPSを取得"))
+                bool clipTiming = HasClipTiming();
+                EditorUi.Note(clipTiming ? "表示・再生基準: 選択中AnimationClip（実時間）" : "表示・再生基準: Assetの基準時間 / FPS");
+                float duration = ActiveDuration();
+                float fps = ActiveFrameRate();
+                EditorGUILayout.LabelField("時間 / FPS / フレーム", $"{duration:0.###} s  /  {fps:0.###} fps  /  {duration * fps:0.###} f");
+                EditorGUI.BeginChangeCheck();
+                float referenceDuration = EditorGUILayout.DelayedFloatField("Asset基準時間 (s)", m_draft.DurationSeconds);
+                float referenceFps = EditorGUILayout.DelayedFloatField("Asset基準FPS", m_draft.FrameRate);
+                if (EditorGUI.EndChangeCheck())
                 {
-                    Undo.RecordObject(m_draft, "Motion Curve Clip Timing");
-                    m_draft.SetTiming(m_clip.length, m_clip.frameRate);
-                    MarkChanged();
+                    if (!MotionCurveAxis.IsFinite(referenceDuration) || referenceDuration < MIN_DURATION ||
+                        !MotionCurveAxis.IsFinite(referenceFps) || referenceFps <= 0f ||
+                        !MotionCurveAxis.IsFinite(referenceDuration * referenceFps))
+                        SetMessage("基準時間とFPSは有限の正数にしてください。", MessageType.Error);
+                    else
+                    {
+                        Undo.RecordObject(m_draft, "Motion Curve Timing");
+                        m_draft.SetTiming(referenceDuration, referenceFps);
+                        MarkChanged();
+                    }
                 }
+                using (new EditorGUI.DisabledScope(!clipTiming))
+                    if (EditorUi.Button("選択Clipの時間 / FPSをAssetに反映", Tone.REFERENCE))
+                    {
+                        Undo.RecordObject(m_draft, "Motion Curve Clip Timing");
+                        m_draft.SetTiming(m_clip.length, m_clip.frameRate);
+                        MarkChanged();
+                    }
+                if (clipTiming && (!Mathf.Approximately(m_clip.length, m_draft.DurationSeconds) ||
+                    !Mathf.Approximately(m_clip.frameRate, m_draft.FrameRate)))
+                    EditorUi.Note("ClipとAssetの基準時間が異なります。表示はClipに合わせ、保存用時間は明示操作で更新します。");
             }
         }
 
         private void DrawImportMapping()
         {
-            m_mappingFoldout = EditorGUILayout.Foldout(m_mappingFoldout, "Maya XYZ対応（読み込み前に設定）", true);
-            if (!m_mappingFoldout) return;
-            EditorGUILayout.HelpBox("移動はm、回転は度へ変換。Unity側各軸に割り当てるMaya軸と符号を指定します。FBXの座標変換は自動推測しません。", MessageType.Info);
-            if (m_positionMapping == null || m_positionMapping.Length != 3) m_positionMapping = NewIdentityMapping();
-            if (m_rotationMapping == null || m_rotationMapping.Length != 3) m_rotationMapping = NewIdentityMapping();
-            string[] labels = { "X", "Y", "Z" };
-            for (int index = 0; index < 3; ++index)
+            using (EditorUi.Card("Maya JSONインポート", Tone.DETAIL))
             {
-                using (new EditorGUILayout.HorizontalScope())
-                {
+                EditorUi.Note("読み込む前に各Unity軸に対応するMaya軸と符号を指定してください。FBXの変換は自動推測しません。");
+                if (m_positionMapping == null || m_positionMapping.Length != 3) m_positionMapping = NewIdentityMapping();
+                if (m_rotationMapping == null || m_rotationMapping.Length != 3) m_rotationMapping = NewIdentityMapping();
+                string[] labels = { "X", "Y", "Z" };
+                EditorUi.Header("移動 · m", Tone.REFERENCE);
+                for (int index = 0; index < 3; ++index)
                     m_positionMapping[index] = (MotionCurveImportAxis)EditorGUILayout.EnumPopup("移動 " + labels[index], m_positionMapping[index]);
+                EditorUi.Header("回転 · 度", Tone.DETAIL);
+                for (int index = 0; index < 3; ++index)
                     m_rotationMapping[index] = (MotionCurveImportAxis)EditorGUILayout.EnumPopup("回転 " + labels[index], m_rotationMapping[index]);
-                }
+                if (EditorUi.Button("軸対応を初期化", Tone.NEUTRAL))
+                { m_positionMapping = NewIdentityMapping(); m_rotationMapping = NewIdentityMapping(); }
+                bool mappingValid = IsMappingValid(m_positionMapping) && IsMappingValid(m_rotationMapping);
+                if (!mappingValid) EditorGUILayout.HelpBox("同じ元軸を重複して指定できません。", MessageType.Error);
+                using (new EditorGUI.DisabledScope(!mappingValid))
+                    if (EditorUi.Button("JSONを読み込む", Tone.REFERENCE, GUILayout.Height(32f)) && ConfirmDiscard())
+                        ImportJson();
             }
-            if (GUILayout.Button("軸対応を初期化"))
+        }
+
+        private static bool IsMappingValid(MotionCurveImportAxis[] mapping)
+        {
+            if (mapping == null || mapping.Length != 3) return false;
+            int mask = 0;
+            foreach (var axis in mapping)
             {
-                m_positionMapping = NewIdentityMapping();
-                m_rotationMapping = NewIdentityMapping();
+                int value = (int)axis;
+                if (value < 0 || value >= 6) return false;
+                int bit = 1 << (value % 3);
+                if ((mask & bit) != 0) return false;
+                mask |= bit;
             }
+            return mask == 7;
+        }
+
+        private void DrawValidation()
+        {
+            if (m_validationDirty) RefreshValidationRows();
+            using (EditorUi.Card("編集中のカーブ検証", Tone.BASIC))
+            {
+                EditorUi.Status(m_isValid ? "✓ 保存可能" : "設定エラーあり", m_isValid ? Tone.SUCCESS : Tone.ERROR);
+                for (int i = 0; i < MotionCurveAsset.AXIS_COUNT; ++i)
+                {
+                    string error = m_axisErrors[i];
+                    bool valid = string.IsNullOrEmpty(error);
+                    EditorGUILayout.LabelField(AXIS_NAMES[i], valid ? "設定済み" : "要修正");
+                    if (!valid) EditorGUILayout.HelpBox(error, MessageType.Error);
+                    else
+                    {
+                        float min = m_axisRanges[i].x;
+                        float max = m_axisRanges[i].y;
+                        if (min < MotionCurveAxis.RECOMMENDED_MIN || max > MotionCurveAxis.RECOMMENDED_MAX)
+                            EditorGUILayout.HelpBox($"推奨Y範囲外（推定 {min:0.###}〜{max:0.###}）。値は切り捨てません。", MessageType.Warning);
+                    }
+                    if (EditorUi.Button(AXIS_NAMES[i] + "を編集", i < 3 ? Tone.REFERENCE : Tone.DETAIL))
+                    {
+                        m_axisIndex = i;
+                        m_keyIndex = 0;
+                        m_tab = 0;
+                        InvalidateDisplayCurve();
+                        return;
+                    }
+                }
+                if (EditorUi.Button("Motion Curveロジックチェックを実行", Tone.BASIC)) MotionCurveCheckEditor.Run();
+            }
+        }
+
+        /// <summary>検証タブの詳細は変更時だけ再計算します。</summary>
+        private void RefreshValidationRows()
+        {
+            for (int i = 0; i < MotionCurveAsset.AXIS_COUNT; ++i)
+            {
+                var axis = m_draft.GetAxis(i);
+                string error = "軸設定がありません。";
+                if (axis != null && axis.TryValidate(out error))
+                {
+                    MotionCurveEditorUtility.GetEstimatedRange(axis.Curve, out float min, out float max);
+                    m_axisRanges[i] = new Vector2(min, max);
+                }
+                m_axisErrors[i] = error;
+            }
+            m_validationDirty = false;
         }
 
         /// <summary>6軸と時間単位を切り替え、直接カーブ・キーを編集します。</summary>
         private void DrawCurveControls()
         {
-            EditorGUILayout.LabelField("カーブ編集", EditorStyles.boldLabel);
+            int group = GUILayout.Toolbar(m_axisIndex / 3, new[] { "移動 XYZ", "回転 XYZ" });
+            if (group != m_axisIndex / 3) { m_timeline.FinishDrag(); m_axisIndex = group * 3 + m_axisIndex % 3; m_keyIndex = 0; InvalidateDisplayCurve(); }
             using (new EditorGUILayout.HorizontalScope())
             {
-                int axis = GUILayout.SelectionGrid(Mathf.Clamp(m_axisIndex, 0, 5), AXIS_NAMES, 3);
-                if (axis != m_axisIndex) { m_axisIndex = axis; m_keyIndex = 0; InvalidateDisplayCurve(); }
+                for (int i = 0; i < 3; ++i)
+                {
+                    Color previous = GUI.backgroundColor;
+                    GUI.backgroundColor = Color.Lerp(Color.white, EditorUi.AxisColor(i), m_axisIndex % 3 == i ? .75f : .3f);
+                    if (GUILayout.Button((m_axisIndex % 3 == i ? "✓ " : "") + "XYZ"[i]))
+                    { m_timeline.FinishDrag(); m_axisIndex = group * 3 + i; m_keyIndex = 0; InvalidateDisplayCurve(); }
+                    GUI.backgroundColor = previous;
+                }
             }
-            int timeUnit = GUILayout.Toolbar(Mathf.Clamp(m_timeUnit, 0, 2), new[] { "正規化", "秒", "フレーム" });
-            if (timeUnit != m_timeUnit) { m_timeUnit = timeUnit; InvalidateDisplayCurve(); }
+            int timeUnit = GUILayout.Toolbar(Mathf.Clamp(m_timeUnit, 0, 2), new[] { "正規化", "秒 (s)", "フレーム (f)" });
+            if (timeUnit != m_timeUnit) { m_timeline.FinishDrag(); m_timeUnit = timeUnit; InvalidateDisplayCurve(); }
+            m_snapFrames = EditorGUILayout.ToggleLeft("フレーム入力 / フレームモードでスナップ", m_snapFrames);
 
             var data = m_draft.GetAxis(m_axisIndex);
             if (data == null || data.Curve == null)
@@ -278,13 +412,20 @@ namespace MotionCurves.EditorTools
             float timeScale = GetTimeScale();
             EnsureDisplayCurve(data, timeScale);
             if (m_displayCurve == null) return;
-            EditorGUILayout.LabelField("クリックしてカーブを直接編集", EditorStyles.miniLabel);
+            EditorUi.Note("キーをドラッグ: 時刻 / Y値を変更。空白をクリック: プレビューをシーク。");
+            Rect graphRect = GUILayoutUtility.GetRect(100f, 260f, GUILayout.ExpandWidth(true));
+            m_timeline.Draw(graphRect, data, m_axisIndex, timeScale, m_timeUnit == 0 ? "" : GetUnitLabel(),
+                ActiveFrameCount(), SnapEnabled(), m_progress, m_rangeMin, m_rangeMax, ref m_keyIndex,
+                SeekFromGraph, SelectKeyTime, curve => ChangeAxis(new MotionCurveAxis(curve, data.Mode, data.ReferenceAmount)));
+            if (m_displayCurve == null) EnsureDisplayCurve(m_draft.GetAxis(m_axisIndex), timeScale);
+            data = m_draft.GetAxis(m_axisIndex);
+            EditorUi.Note("接線・補間の詳細編集（クリックしてUnity標準カーブエディタを開く）");
             var ranges = new Rect(0f, Mathf.Min(MotionCurveAxis.RECOMMENDED_MIN, m_rangeMin),
                 timeScale, Mathf.Max(MotionCurveAxis.RECOMMENDED_MAX, m_rangeMax) -
                 Mathf.Min(MotionCurveAxis.RECOMMENDED_MIN, m_rangeMin));
             EditorGUI.BeginChangeCheck();
             AnimationCurve edited = EditorGUILayout.CurveField(new GUIContent(AXIS_NAMES[m_axisIndex]),
-                m_displayCurve, AXIS_COLORS[m_axisIndex % 3], ranges, GUILayout.Height(108f));
+                m_displayCurve, EditorUi.AxisColor(m_axisIndex), ranges, GUILayout.Height(60f));
             if (EditorGUI.EndChangeCheck() && edited != null)
             {
                 AnimationCurve normalized = MotionCurveEditorUtility.ScaleTime(edited, 1f / timeScale);
@@ -303,9 +444,11 @@ namespace MotionCurves.EditorTools
             if (m_rangeMin < MotionCurveAxis.RECOMMENDED_MIN - 0.0001f ||
                 m_rangeMax > MotionCurveAxis.RECOMMENDED_MAX + 0.0001f)
                 EditorGUILayout.HelpBox("推奨Y範囲外です。値は無断で丸めません。必要に応じて均一縮尺を選択してください。", MessageType.Warning);
+            m_curveAdvancedOpen = EditorGUILayout.Foldout(m_curveAdvancedOpen, "詳細操作・修復", true);
+            if (m_curveAdvancedOpen)
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("均一縮尺 (-1～2)"))
+                if (EditorUi.Button("均一縮尺 (-1～2)", Tone.DETAIL))
                 {
                     var fitted = MotionCurveEditorUtility.FitRecommendedRange(data, out float divisor);
                     if (fitted != null && fitted.TryValidate(out string _))
@@ -315,9 +458,9 @@ namespace MotionCurves.EditorTools
                     }
                     else SetMessage("縮尺調整後の設定が不正です。カーブを確認してください。", MessageType.Error);
                 }
-                if (GUILayout.Button("端点0 / 1を補完"))
+                if (EditorUi.Button("端点を補完", Tone.WARNING))
                     ChangeAxis(new MotionCurveAxis(MotionCurveEditorUtility.EnsureEndpoints(data.Curve), data.Mode, data.ReferenceAmount));
-                if (GUILayout.Button("初期化") && EditorUtility.DisplayDialog("軸の初期化",
+                if (EditorUi.Button("初期化", Tone.ERROR) && EditorUtility.DisplayDialog("軸の初期化",
                     AXIS_NAMES[m_axisIndex] + " のカーブを初期化しますか？", "初期化", "キャンセル"))
                     ChangeAxis(new MotionCurveAxis());
             }
@@ -335,15 +478,21 @@ namespace MotionCurves.EditorTools
             m_keyIndex = EditorGUILayout.IntSlider("キー番号", m_keyIndex, 0, keyCount - 1);
             Keyframe key = data.Curve[m_keyIndex];
             bool boundary = m_keyIndex == 0 || m_keyIndex == keyCount - 1;
+            EditorUi.Note($"選択キー: {key.time * ActiveFrameCount():0.###}f / {key.time * ActiveDuration():0.###}s");
             EditorGUI.BeginChangeCheck();
             float displayTime = key.time * timeScale;
             using (new EditorGUI.DisabledScope(boundary))
                 displayTime = EditorGUILayout.DelayedFloatField("時刻 (" + GetUnitLabel() + ")", displayTime);
+            bool timeEdited = EditorGUI.EndChangeCheck();
+            EditorGUI.BeginChangeCheck();
             float value = EditorGUILayout.DelayedFloatField("Y値", key.value);
-            if (EditorGUI.EndChangeCheck())
+            bool valueEdited = EditorGUI.EndChangeCheck();
+            if (timeEdited || valueEdited)
             {
-                float newTime = displayTime / timeScale;
-                if (MotionCurveAxis.IsFinite(newTime) && MotionCurveAxis.IsFinite(value) &&
+                // Y値だけ変更した場合は元のサブフレーム時刻を維持する。
+                float newTime = boundary || !timeEdited ? key.time : MotionCurveTimelineEditor.SnapTime(displayTime / timeScale,
+                    ActiveFrameCount(), SnapEnabled());
+                if (MotionCurveAxis.IsFinite(displayTime) && MotionCurveAxis.IsFinite(newTime) && MotionCurveAxis.IsFinite(value) &&
                     (boundary || (newTime > data.Curve[m_keyIndex - 1].time && newTime < data.Curve[m_keyIndex + 1].time)))
                 {
                     key.time = newTime;
@@ -368,7 +517,8 @@ namespace MotionCurves.EditorTools
                 if (GUILayout.Button("再生位置にキー追加"))
                 {
                     var curve = MotionCurveAxis.CloneCurve(data.Curve);
-                    int index = curve.AddKey(m_progress, curve.Evaluate(m_progress));
+                    float time = MotionCurveTimelineEditor.SnapTime(m_progress, ActiveFrameCount(), SnapEnabled());
+                    int index = curve.AddKey(time, curve.Evaluate(time));
                     if (index >= 0)
                     {
                         ChangeAxis(new MotionCurveAxis(curve, data.Mode, data.ReferenceAmount));
@@ -378,7 +528,7 @@ namespace MotionCurves.EditorTools
                 }
                 using (new EditorGUI.DisabledScope(boundary || keyCount <= 2))
                 {
-                    if (GUILayout.Button("キー削除") &&
+                    if (EditorUi.Button("キー削除", Tone.ERROR) &&
                         EditorUtility.DisplayDialog("キー削除", "選択キーを作業コピーから削除しますか？", "削除", "キャンセル"))
                     {
                         var curve = MotionCurveAxis.CloneCurve(data.Curve);
@@ -393,29 +543,40 @@ namespace MotionCurves.EditorTools
         /// <summary>実モデルプレビューの入力、再生、カメラ表示を描画します。</summary>
         private void DrawPreviewControls()
         {
-            EditorGUILayout.LabelField("動作プレビュー", EditorStyles.boldLabel);
+            EditorUi.Header("モデルとAnimationClip", Tone.REFERENCE);
             EditorGUI.BeginChangeCheck();
             m_modelSource = (GameObject)EditorGUILayout.ObjectField("モデルルート", m_modelSource, typeof(GameObject), true);
             m_clip = (AnimationClip)EditorGUILayout.ObjectField("Animation Clip", m_clip, typeof(AnimationClip), false);
-            if (EditorGUI.EndChangeCheck()) { m_sourceDirty = true; m_pathDirty = true; m_poseDirty = true; }
-
-            EditorGUI.BeginChangeCheck();
-            var translation = EditorGUILayout.Vector3Field("移動差分 (m)", m_targetTranslation);
-            var euler = EditorGUILayout.Vector3Field("回転差分 (deg)", m_targetEuler);
-            var positionScale = EditorGUILayout.Vector3Field("移動往復倍率", m_positionScale);
-            var rotationScale = EditorGUILayout.Vector3Field("回転往復倍率", m_rotationScale);
             if (EditorGUI.EndChangeCheck())
             {
-                if (MotionCurveEvaluator.IsFinite(translation) && MotionCurveEvaluator.IsFinite(euler) &&
-                    MotionCurveEvaluator.IsFinite(positionScale) && MotionCurveEvaluator.IsFinite(rotationScale))
-                {
-                    m_targetTranslation = translation; m_targetEuler = euler;
-                    m_positionScale = positionScale; m_rotationScale = rotationScale;
-                    m_pathDirty = true; m_poseDirty = true;
-                }
+                m_sourceDirty = true; m_pathDirty = true; m_poseDirty = true;
+                InvalidateDisplayCurve();
+                Repaint();
             }
-            using (new EditorGUI.DisabledScope(!m_isValid))
-                if (GUILayout.Button("元データの基準移動 / 回転量を適用")) ApplyReferenceAmounts();
+            if (m_clip == null) EditorUi.Note("AnimationClipを指定すると実際のフレーム・秒で調整できます。");
+
+            m_previewSettingsOpen = EditorGUILayout.Foldout(m_previewSettingsOpen, "目標変位 / 往復倍率", true);
+            if (m_previewSettingsOpen)
+            {
+                EditorGUI.BeginChangeCheck();
+                var translation = EditorGUILayout.Vector3Field("移動差分 (m)", m_targetTranslation);
+                var euler = EditorGUILayout.Vector3Field("回転差分 (deg)", m_targetEuler);
+                var positionScale = EditorGUILayout.Vector3Field("移動往復倍率", m_positionScale);
+                var rotationScale = EditorGUILayout.Vector3Field("回転往復倍率", m_rotationScale);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    if (MotionCurveEvaluator.IsFinite(translation) && MotionCurveEvaluator.IsFinite(euler) &&
+                        MotionCurveEvaluator.IsFinite(positionScale) && MotionCurveEvaluator.IsFinite(rotationScale))
+                    {
+                        m_targetTranslation = translation; m_targetEuler = euler;
+                        m_positionScale = positionScale; m_rotationScale = rotationScale;
+                        m_pathDirty = true; m_poseDirty = true;
+                    }
+                }
+                using (new EditorGUI.DisabledScope(!m_isValid))
+                    if (EditorUi.Button("元データの基準移動 / 回転量を適用", Tone.REFERENCE)) ApplyReferenceAmounts();
+            }
+            EditorUi.Note($"目標移動 {m_targetTranslation:F2} m  /  回転 {m_targetEuler:F1}°");
 
             float timeScale = GetTimeScale();
             using (new EditorGUI.DisabledScope(!m_isValid))
@@ -425,11 +586,19 @@ namespace MotionCurves.EditorTools
                 if (EditorGUI.EndChangeCheck())
                 {
                     StopPlayback();
-                    SetProgress(displayed / timeScale);
+                    SetProgress(MotionCurveTimelineEditor.SnapTime(displayed / timeScale, ActiveFrameCount(), SnapEnabled()));
                 }
+                EditorGUI.BeginChangeCheck();
+                float frame = EditorGUILayout.DelayedFloatField("現在フレーム (f)", m_progress * ActiveFrameCount());
+                if (EditorGUI.EndChangeCheck() && MotionCurveAxis.IsFinite(frame))
+                { StopPlayback(); SetProgress(MotionCurveTimelineEditor.SnapTime(frame / ActiveFrameCount(), ActiveFrameCount(), m_snapFrames)); }
+                EditorGUI.BeginChangeCheck();
+                float seconds = EditorGUILayout.DelayedFloatField("現在時間 (s)", m_progress * ActiveDuration());
+                if (EditorGUI.EndChangeCheck() && MotionCurveAxis.IsFinite(seconds))
+                { StopPlayback(); SetProgress(seconds / ActiveDuration()); }
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    if (GUILayout.Button(m_playing ? "一時停止" : "再生"))
+                    if (EditorUi.Button(m_playing ? "一時停止" : "再生", Tone.SUCCESS))
                     {
                         if (m_playing) StopPlayback();
                         else StartPlayback();
@@ -452,7 +621,7 @@ namespace MotionCurves.EditorTools
                 if (GUILayout.Button("視点リセット", GUILayout.Width(88f))) m_preview?.ResetCamera();
             }
 
-            Rect rect = GUILayoutUtility.GetRect(100f, 320f, GUILayout.ExpandWidth(true));
+            Rect rect = GUILayoutUtility.GetRect(100f, Mathf.Clamp(position.height * .47f, 260f, 580f), GUILayout.ExpandWidth(true));
             if (EditorApplication.isPlayingOrWillChangePlaymode)
             {
                 EditorGUI.HelpBox(rect, "Play Mode中はEditorプレビューを停止します。", MessageType.Info);
@@ -486,7 +655,7 @@ namespace MotionCurves.EditorTools
                 if (!string.IsNullOrEmpty(m_preview.Warning))
                     EditorGUILayout.HelpBox(m_preview.Warning, MessageType.Warning);
                 EditorGUILayout.LabelField($"座標 {m_preview.CurrentPose.position:F3}  /  Euler {m_preview.CurrentPose.rotation.eulerAngles:F1}", EditorStyles.wordWrappedMiniLabel);
-                EditorGUILayout.LabelField($"正規化 {m_progress:F3} | {m_progress * m_draft.DurationSeconds:F3}s | {m_progress * m_draft.DurationSeconds * m_draft.FrameRate:F2}f", EditorStyles.miniLabel);
+                EditorGUILayout.LabelField($"正規化 {m_progress:F3} | {m_progress * ActiveDuration():F3}s | {m_progress * ActiveFrameCount():F2}f", EditorStyles.miniLabel);
             }
             catch (Exception exception)
             {
@@ -498,7 +667,7 @@ namespace MotionCurves.EditorTools
         /// <summary>表示用カーブを単位・軸変更時のみ生成します。</summary>
         private void EnsureDisplayCurve(MotionCurveAxis data, float timeScale)
         {
-            if (m_displayCurve != null && m_cachedAxis == m_axisIndex && Mathf.Approximately(m_cachedTimeScale, timeScale))
+            if (m_displayCurve != null && m_cachedAxis == m_axisIndex && m_cachedTimeScale == timeScale)
                 return;
             m_displayCurve = MotionCurveEditorUtility.ScaleTime(data.Curve, timeScale);
             m_cachedAxis = m_axisIndex;
@@ -506,14 +675,39 @@ namespace MotionCurves.EditorTools
             MotionCurveEditorUtility.GetEstimatedRange(data.Curve, out m_rangeMin, out m_rangeMax);
         }
 
+        /// <summary>有効なClipがある場合は実際の再生時間・FPSを使用します。</summary>
+        private bool HasClipTiming() => m_clip != null && MotionCurveAxis.IsFinite(m_clip.length) &&
+            m_clip.length >= MIN_DURATION && MotionCurveAxis.IsFinite(m_clip.frameRate) && m_clip.frameRate > 0f;
+
+        private float ActiveDuration()
+        {
+            float value = HasClipTiming() ? m_clip.length : m_draft.DurationSeconds;
+            return MotionCurveAxis.IsFinite(value) && value >= MIN_DURATION ? value : 1f;
+        }
+
+        private float ActiveFrameRate()
+        {
+            float value = HasClipTiming() ? m_clip.frameRate : m_draft.FrameRate;
+            return MotionCurveAxis.IsFinite(value) && value > 0f ? value : 60f;
+        }
+
+        private float ActiveFrameCount()
+        {
+            float value = ActiveDuration() * ActiveFrameRate();
+            return MotionCurveAxis.IsFinite(value) && value > 0f ? value : 1f;
+        }
+
         private float GetTimeScale()
         {
-            float scale = m_timeUnit == 1 ? m_draft.DurationSeconds :
-                m_timeUnit == 2 ? m_draft.DurationSeconds * m_draft.FrameRate : 1f;
+            float scale = m_timeUnit == 1 ? ActiveDuration() : m_timeUnit == 2 ? ActiveFrameCount() : 1f;
             return MotionCurveAxis.IsFinite(scale) && scale >= 0.000001f ? scale : 1f;
         }
 
-        private string GetUnitLabel() => m_timeUnit == 1 ? "秒" : m_timeUnit == 2 ? "f" : "0〜1";
+        private string GetUnitLabel() => m_timeUnit == 1 ? "s" : m_timeUnit == 2 ? "f" : "0〜1";
+        private bool SnapEnabled() => m_timeUnit == 2 && m_snapFrames;
+
+        private void SeekFromGraph(float time) { StopPlayback(); SetProgress(time); }
+        private void SelectKeyTime(float time) { if (!m_playing) SetProgress(time); }
 
         private void ChangeAxis(MotionCurveAxis data)
         {
@@ -534,6 +728,7 @@ namespace MotionCurves.EditorTools
 
         private void ValidateDraft()
         {
+            m_validationDirty = true;
             m_isValid = m_draft != null && m_draft.TryValidate(out m_validationError);
             if (!m_isValid) StopPlayback();
         }
@@ -558,8 +753,11 @@ namespace MotionCurves.EditorTools
         private void StepFrame(int direction)
         {
             StopPlayback();
-            float frameCount = m_draft.DurationSeconds * m_draft.FrameRate;
-            if (frameCount > 0) SetProgress(m_progress + direction / frameCount);
+            float frameCount = ActiveFrameCount();
+            float currentFrame = m_progress * frameCount;
+            float nextFrame = direction > 0 ? Mathf.Floor(currentFrame + 0.00001f) + 1f :
+                Mathf.Ceil(currentFrame - 0.00001f) - 1f;
+            SetProgress(nextFrame / frameCount);
         }
 
         private void StartPlayback()
@@ -584,7 +782,7 @@ namespace MotionCurves.EditorTools
             if (!m_playing || !m_isValid || EditorApplication.isPlayingOrWillChangePlaymode)
             { StopPlayback(); return; }
             double now = EditorApplication.timeSinceStartup;
-            float next = m_progress + (float)(now - m_lastPlayTime) * m_playSpeed / m_draft.DurationSeconds;
+            float next = m_progress + (float)(now - m_lastPlayTime) * m_playSpeed / ActiveDuration();
             m_lastPlayTime = now;
             if (next >= 1f)
             {
@@ -670,6 +868,7 @@ namespace MotionCurves.EditorTools
                 ApplyReferenceAmounts();
                 EditorPrefs.SetString(LAST_IMPORT_DIR, Path.GetDirectoryName(path));
                 SetMessage(warning, warning.StartsWith("6軸") ? MessageType.Info : MessageType.Warning);
+                m_tab = 0;
             }
             catch (Exception exception)
             {
