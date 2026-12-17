@@ -5,6 +5,7 @@ using UnityEngine;
 
 /// <summary>
 /// エディタツール用のハイトマップデータ管理、ブラシ編集、形状加工、および Undo/Redo を担当するクラス。
+/// アクティブ矩形追跡と双方向スイープにより、安息角崩しを高速に処理します。
 /// </summary>
 public class SandHeightmapCanvasData
 {
@@ -46,21 +47,29 @@ public class SandHeightmapCanvasData
     private const int MIN_RESOLUTION = 32;                    // 最小解像度
     private const int MAX_RESOLUTION = 512;                   // 最大解像度
     private const int MAX_UNDO_STEPS = 30;                    // Undo履歴の最大保持数
-    private const float SETTLE_TRANSFER_RATE = 0.12f;         // 安息角崩し1ステップの移動割合
-    private const float MIN_EXCESS_HEIGHT = 1e-4f;            // 崩し判定の最小超過高さ
+    private const float FAST_SETTLE_RATE = 0.38f;             // 双方向スイープ時の砂移動割合（<= 0.5 で安定）
+    private const float BRUSH_SETTLE_RATE = 0.18f;            // 崩すブラシ時の砂移動割合
+    private const float MIN_EXCESS_HEIGHT = 2e-4f;            // 崩し判定の最小超過高さ
     private const float CONE_SMOOTH_OFFSET = 0.0025f;         // 円錐先端を丸めるオフセット
     private const float CONE_PROFILE_SCALE = 0.95f;           // 円錐正規化係数
 
-    // 8近傍オフセット
+    // 8近傍オフセット（0〜1: X軸, 2〜3: Y軸, 4〜7: 斜め）
     private static readonly int[] NEIGHBOR_X = { 1, -1, 0, 0, 1, 1, -1, -1 };
     private static readonly int[] NEIGHBOR_Y = { 0, 0, 1, -1, 1, -1, 1, -1 };
 
     // ---- メンバー変数 ----
     private int m_resolution;                                 // 1辺のピクセル解像度
     private float[] m_heights;                                // 正規化高さデータ（0.0〜1.0）
-    private float[] m_workBuffer;                             // フィルタ・崩し計算用の作業バッファ
+    private float[] m_workBuffer;                             // スムース・崩しブラシ用の作業バッファ
     private readonly List<float[]> m_undoStack = new List<float[]>(); // Undo履歴スタック
     private readonly List<float[]> m_redoStack = new List<float[]>(); // Redo履歴スタック
+
+    // 安息角崩しの計算を局所化するためのアクティブ矩形
+    private bool m_hasSettleRect;
+    private int m_settleMinX;
+    private int m_settleMaxX;
+    private int m_settleMinY;
+    private int m_settleMaxY;
 
     /// <summary>現在の解像度（1辺のピクセル数）。</summary>
     public int Resolution => m_resolution;
@@ -80,6 +89,59 @@ public class SandHeightmapCanvasData
         m_resolution = Mathf.Clamp(resolution, MIN_RESOLUTION, MAX_RESOLUTION);
         m_heights = new float[m_resolution * m_resolution];
         m_workBuffer = new float[m_resolution * m_resolution];
+    }
+
+    /// <summary>
+    /// 高さデータ配列への読み取り専用スパンを取得します（高速描画用）。
+    /// </summary>
+    public ReadOnlySpan<float> GetHeightsSpan()
+    {
+        return m_heights;
+    }
+
+    /// <summary>
+    /// 現在の高さデータ配列を指定配列へコピーします（データ永続化用）。
+    /// </summary>
+    public void CopyHeightsTo(ref float[] destination)
+    {
+        if (destination == null || destination.Length != m_heights.Length)
+        {
+            destination = new float[m_heights.Length];
+        }
+
+        Array.Copy(m_heights, destination, m_heights.Length);
+    }
+
+    /// <summary>
+    /// 保存済みの高さ配列と解像度からキャンバスデータを復元します。
+    /// </summary>
+    /// <param name="sourceHeights">復元元の高さ配列。</param>
+    /// <param name="sourceResolution">復元元の解像度。</param>
+    /// <returns>
+    /// true：正常に復元しました。
+    /// false：配列または解像度が不正です。
+    /// </returns>
+    public bool LoadFromHeightArray(float[] sourceHeights, int sourceResolution)
+    {
+        if (sourceHeights == null || sourceResolution < MIN_RESOLUTION || sourceResolution > MAX_RESOLUTION)
+        {
+            return false;
+        }
+
+        if (sourceHeights.Length != sourceResolution * sourceResolution)
+        {
+            return false;
+        }
+
+        m_resolution = sourceResolution;
+        m_heights = new float[sourceHeights.Length];
+        Array.Copy(sourceHeights, m_heights, sourceHeights.Length);
+        m_workBuffer = new float[sourceHeights.Length];
+
+        m_undoStack.Clear();
+        m_redoStack.Clear();
+        MarkAllDirtyForSettle();
+        return true;
     }
 
     /// <summary>
@@ -105,18 +167,31 @@ public class SandHeightmapCanvasData
         float fx = gx - x0;
         float fy = gy - y0;
 
-        float h00 = m_heights[y0 * m_resolution + x0];
-        float h10 = m_heights[y0 * m_resolution + (x0 + 1)];
-        float h01 = m_heights[(y0 + 1) * m_resolution + x0];
-        float h11 = m_heights[(y0 + 1) * m_resolution + (x0 + 1)];
+        int row0 = y0 * m_resolution;
+        int row1 = row0 + m_resolution;
+        float h00 = m_heights[row0 + x0];
+        float h10 = m_heights[row0 + x0 + 1];
+        float h01 = m_heights[row1 + x0];
+        float h11 = m_heights[row1 + x0 + 1];
 
         return Mathf.Lerp(Mathf.Lerp(h00, h10, fx), Mathf.Lerp(h01, h11, fx), fy);
     }
 
     /// <summary>
+    /// 全体領域を安息角崩しの再計算対象としてマークします。
+    /// </summary>
+    public void MarkAllDirtyForSettle()
+    {
+        m_hasSettleRect = true;
+        m_settleMinX = 1;
+        m_settleMaxX = m_resolution - 2;
+        m_settleMinY = 1;
+        m_settleMaxY = m_resolution - 2;
+    }
+
+    /// <summary>
     /// 現在の形状を保持したまま解像度を変更します。
     /// </summary>
-    /// <param name="newResolution">変更後の解像度。</param>
     public void ResizeResolution(int newResolution)
     {
         int clamped = Mathf.Clamp(newResolution, MIN_RESOLUTION, MAX_RESOLUTION);
@@ -141,6 +216,7 @@ public class SandHeightmapCanvasData
         m_workBuffer = new float[m_resolution * m_resolution];
         m_undoStack.Clear();
         m_redoStack.Clear();
+        MarkAllDirtyForSettle();
     }
 
     /// <summary>
@@ -181,6 +257,7 @@ public class SandHeightmapCanvasData
         int lastIndex = m_undoStack.Count - 1;
         m_heights = m_undoStack[lastIndex];
         m_undoStack.RemoveAt(lastIndex);
+        MarkAllDirtyForSettle();
         return true;
     }
 
@@ -205,6 +282,7 @@ public class SandHeightmapCanvasData
         int lastIndex = m_redoStack.Count - 1;
         m_heights = m_redoStack[lastIndex];
         m_redoStack.RemoveAt(lastIndex);
+        MarkAllDirtyForSettle();
         return true;
     }
 
@@ -251,6 +329,7 @@ public class SandHeightmapCanvasData
     {
         float clamped = Mathf.Clamp01(heightValue);
         Array.Fill(m_heights, clamped);
+        m_hasSettleRect = false;
     }
 
     /// <summary>
@@ -273,6 +352,8 @@ public class SandHeightmapCanvasData
                 m_heights[y * m_resolution + x] = clampedPeak * profile;
             }
         }
+
+        MarkAllDirtyForSettle();
     }
 
     /// <summary>
@@ -300,8 +381,7 @@ public class SandHeightmapCanvasData
                     f *= 2.0f;
                 }
 
-                float h = Mathf.Clamp01(n) * heightScale;
-                m_heights[y * m_resolution + x] = h;
+                m_heights[y * m_resolution + x] = Mathf.Clamp01(n) * heightScale;
             }
         }
 
@@ -309,6 +389,8 @@ public class SandHeightmapCanvasData
         {
             ApplyEdgeFade(0.18f);
         }
+
+        MarkAllDirtyForSettle();
     }
 
     /// <summary>
@@ -323,88 +405,79 @@ public class SandHeightmapCanvasData
 
             for (int y = 1; y < m_resolution - 1; y++)
             {
+                int row = y * m_resolution;
                 for (int x = 1; x < m_resolution - 1; x++)
                 {
-                    float sum = m_workBuffer[y * m_resolution + x] * 4f
-                              + m_workBuffer[y * m_resolution + (x - 1)]
-                              + m_workBuffer[y * m_resolution + (x + 1)]
-                              + m_workBuffer[(y - 1) * m_resolution + x]
-                              + m_workBuffer[(y + 1) * m_resolution + x];
-                    m_heights[y * m_resolution + x] = sum * 0.125f;
+                    int idx = row + x;
+                    float sum = m_workBuffer[idx] * 4f
+                              + m_workBuffer[idx - 1]
+                              + m_workBuffer[idx + 1]
+                              + m_workBuffer[idx - m_resolution]
+                              + m_workBuffer[idx + m_resolution];
+                    m_heights[idx] = sum * 0.125f;
                 }
             }
         }
+
+        MarkAllDirtyForSettle();
     }
 
     /// <summary>
-    /// 全体を指定の安息角まで自然に崩します。
+    /// 双方向インプレーススイープとアクティブ矩形限定により高速に砂を安息角まで崩します。
     /// </summary>
     /// <returns>
     /// true：1箇所以上の砂が崩れて移動しました。
     /// false：すべての斜面がすでに安息角以内に安定しています。
     /// </returns>
-    public bool ApplyGlobalSettle(float reposeAngle, Vector2 referenceAreaSize, float referenceMaxHeight, int iterations)
+    public bool ApplyFastSettle(
+        float reposeAngle,
+        Vector2 referenceAreaSize,
+        float referenceMaxHeight,
+        int sweepPairs,
+        bool forceFullScan)
     {
+        if (forceFullScan)
+        {
+            MarkAllDirtyForSettle();
+        }
+
+        if (!m_hasSettleRect)
+        {
+            return false;
+        }
+
+        int res = m_resolution;
         float tanAngle = Mathf.Tan(reposeAngle * Mathf.Deg2Rad);
         float safeMaxHeight = Mathf.Max(0.01f, referenceMaxHeight);
-        float dx = Mathf.Max(0.01f, referenceAreaSize.x) / (m_resolution - 1);
-        float dz = Mathf.Max(0.01f, referenceAreaSize.y) / (m_resolution - 1);
+        float dx = Mathf.Max(0.01f, referenceAreaSize.x) / (res - 1);
+        float dz = Mathf.Max(0.01f, referenceAreaSize.y) / (res - 1);
 
         float maxDiffX = (tanAngle * dx) / safeMaxHeight;
         float maxDiffZ = (tanAngle * dz) / safeMaxHeight;
         float maxDiffDiag = (tanAngle * Mathf.Sqrt(dx * dx + dz * dz)) / safeMaxHeight;
 
         bool movedAny = false;
-        int steps = Mathf.Max(1, iterations);
+        int pairs = Mathf.Max(1, sweepPairs);
 
-        for (int step = 0; step < steps; step++)
+        for (int p = 0; p < pairs; p++)
         {
-            Array.Clear(m_workBuffer, 0, m_workBuffer.Length);
-            bool moved = false;
-
-            for (int y = 1; y < m_resolution - 1; y++)
-            {
-                for (int x = 1; x < m_resolution - 1; x++)
-                {
-                    int idx = y * m_resolution + x;
-                    float h = m_heights[idx];
-                    if (h <= 0f)
-                    {
-                        continue;
-                    }
-
-                    for (int i = 0; i < 8; i++)
-                    {
-                        int nx = x + NEIGHBOR_X[i];
-                        int ny = y + NEIGHBOR_Y[i];
-                        int nIdx = ny * m_resolution + nx;
-                        float maxDiff = (i < 2) ? maxDiffX : (i < 4) ? maxDiffZ : maxDiffDiag;
-                        float excess = (h - m_heights[nIdx]) - maxDiff;
-
-                        if (excess > MIN_EXCESS_HEIGHT)
-                        {
-                            float transfer = excess * SETTLE_TRANSFER_RATE;
-                            m_workBuffer[idx] -= transfer;
-                            m_workBuffer[nIdx] += transfer;
-                            moved = true;
-                        }
-                    }
-                }
-            }
-
-            if (!moved)
+            if (!m_hasSettleRect)
             {
                 break;
             }
 
-            movedAny = true;
+            bool movedForward = RunSettlePass(true, maxDiffX, maxDiffZ, maxDiffDiag);
+            bool movedBackward = m_hasSettleRect && RunSettlePass(false, maxDiffX, maxDiffZ, maxDiffDiag);
 
-            for (int i = 0; i < m_heights.Length; i++)
+            if (movedForward || movedBackward)
             {
-                m_heights[i] = Mathf.Clamp01(m_heights[i] + m_workBuffer[i]);
+                movedAny = true;
             }
-
-            ClearBorderPixels();
+            else
+            {
+                m_hasSettleRect = false;
+                break;
+            }
         }
 
         return movedAny;
@@ -434,6 +507,7 @@ public class SandHeightmapCanvasData
         }
 
         ClearBorderPixels();
+        MarkAllDirtyForSettle();
     }
 
     /// <summary>
@@ -460,6 +534,8 @@ public class SandHeightmapCanvasData
         {
             m_heights[i] = Mathf.Clamp01(m_heights[i] * invMax);
         }
+
+        MarkAllDirtyForSettle();
     }
 
     /// <summary>
@@ -471,6 +547,8 @@ public class SandHeightmapCanvasData
         {
             m_heights[i] = 1f - m_heights[i];
         }
+
+        MarkAllDirtyForSettle();
     }
 
     /// <summary>
@@ -496,6 +574,158 @@ public class SandHeightmapCanvasData
                 Color c = pixels[sy * width + sx];
                 m_heights[y * m_resolution + x] = Mathf.Clamp01(c.grayscale);
             }
+        }
+
+        MarkAllDirtyForSettle();
+    }
+
+    // ---- 内部処理 ----
+    /// <summary>
+    /// 1方向分のインプレース安息角スイープをアクティブ矩形内で実行します。
+    /// </summary>
+    private bool RunSettlePass(bool forward, float maxDiffX, float maxDiffZ, float maxDiffDiag)
+    {
+        int res = m_resolution;
+        int minX = Mathf.Max(1, m_settleMinX - 1);
+        int maxX = Mathf.Min(res - 2, m_settleMaxX + 1);
+        int minY = Mathf.Max(1, m_settleMinY - 1);
+        int maxY = Mathf.Min(res - 2, m_settleMaxY + 1);
+
+        int yStart = forward ? minY : maxY;
+        int yEnd = forward ? maxY + 1 : minY - 1;
+        int yStep = forward ? 1 : -1;
+
+        int xStart = forward ? minX : maxX;
+        int xEnd = forward ? maxX + 1 : minX - 1;
+        int xStep = forward ? 1 : -1;
+
+        bool moved = false;
+        int nextMinX = res;
+        int nextMaxX = -1;
+        int nextMinY = res;
+        int nextMaxY = -1;
+
+        for (int y = yStart; y != yEnd; y += yStep)
+        {
+            int row = y * res;
+            for (int x = xStart; x != xEnd; x += xStep)
+            {
+                int idx = row + x;
+                float h = m_heights[idx];
+                if (h <= MIN_EXCESS_HEIGHT)
+                {
+                    continue;
+                }
+
+                bool cellMoved = false;
+
+                if (forward)
+                {
+                    for (int i = 0; i < 8; i++)
+                    {
+                        cellMoved |= TransferToNeighbor(x, y, i, ref h, maxDiffX, maxDiffZ, maxDiffDiag, ref nextMinX, ref nextMaxX, ref nextMinY, ref nextMaxY);
+                    }
+                }
+                else
+                {
+                    for (int i = 7; i >= 0; i--)
+                    {
+                        cellMoved |= TransferToNeighbor(x, y, i, ref h, maxDiffX, maxDiffZ, maxDiffDiag, ref nextMinX, ref nextMaxX, ref nextMinY, ref nextMaxY);
+                    }
+                }
+
+                if (cellMoved)
+                {
+                    m_heights[idx] = h;
+                    moved = true;
+                    if (x < nextMinX) nextMinX = x;
+                    if (x > nextMaxX) nextMaxX = x;
+                    if (y < nextMinY) nextMinY = y;
+                    if (y > nextMaxY) nextMaxY = y;
+                }
+            }
+        }
+
+        if (moved)
+        {
+            m_settleMinX = Mathf.Clamp(nextMinX, 1, res - 2);
+            m_settleMaxX = Mathf.Clamp(nextMaxX, 1, res - 2);
+            m_settleMinY = Mathf.Clamp(nextMinY, 1, res - 2);
+            m_settleMaxY = Mathf.Clamp(nextMaxY, 1, res - 2);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 指定方向の近傍セルへ安息角超過分の砂を移動します。
+    /// </summary>
+    private bool TransferToNeighbor(
+        int x,
+        int y,
+        int dirIndex,
+        ref float currentHeight,
+        float maxDiffX,
+        float maxDiffZ,
+        float maxDiffDiag,
+        ref int nextMinX,
+        ref int nextMaxX,
+        ref int nextMinY,
+        ref int nextMaxY)
+    {
+        int res = m_resolution;
+        int nx = x + NEIGHBOR_X[dirIndex];
+        int ny = y + NEIGHBOR_Y[dirIndex];
+        int nIdx = ny * res + nx;
+
+        float maxDiff = (dirIndex < 2) ? maxDiffX : (dirIndex < 4) ? maxDiffZ : maxDiffDiag;
+        float excess = (currentHeight - m_heights[nIdx]) - maxDiff;
+
+        if (excess <= MIN_EXCESS_HEIGHT)
+        {
+            return false;
+        }
+
+        float transfer = excess * FAST_SETTLE_RATE;
+        currentHeight -= transfer;
+
+        if (nx > 0 && nx < res - 1 && ny > 0 && ny < res - 1)
+        {
+            m_heights[nIdx] += transfer;
+            if (nx < nextMinX) nextMinX = nx;
+            if (nx > nextMaxX) nextMaxX = nx;
+            if (ny < nextMinY) nextMinY = ny;
+            if (ny > nextMaxY) nextMaxY = ny;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 安息角崩しのアクティブ矩形を拡張します。
+    /// </summary>
+    private void ExpandSettleRect(int minX, int maxX, int minY, int maxY)
+    {
+        int cMinX = Mathf.Clamp(minX, 1, m_resolution - 2);
+        int cMaxX = Mathf.Clamp(maxX, 1, m_resolution - 2);
+        int cMinY = Mathf.Clamp(minY, 1, m_resolution - 2);
+        int cMaxY = Mathf.Clamp(maxY, 1, m_resolution - 2);
+
+        if (!m_hasSettleRect)
+        {
+            m_hasSettleRect = true;
+            m_settleMinX = cMinX;
+            m_settleMaxX = cMaxX;
+            m_settleMinY = cMinY;
+            m_settleMaxY = cMaxY;
+        }
+        else
+        {
+            if (cMinX < m_settleMinX) m_settleMinX = cMinX;
+            if (cMaxX > m_settleMaxX) m_settleMaxX = cMaxX;
+            if (cMinY < m_settleMinY) m_settleMinY = cMinY;
+            if (cMaxY > m_settleMaxY) m_settleMaxY = cMaxY;
         }
     }
 
@@ -525,7 +755,17 @@ public class SandHeightmapCanvasData
         bool needsSourceCopy = (tool == SandBrushTool.TOOL_SMOOTH || tool == SandBrushTool.TOOL_SETTLE);
         if (needsSourceCopy)
         {
-            Array.Copy(m_heights, m_workBuffer, m_heights.Length);
+            int copyMinX = Mathf.Max(0, minX - 1);
+            int copyMaxX = Mathf.Min(m_resolution - 1, maxX + 1);
+            int copyMinY = Mathf.Max(0, minY - 1);
+            int copyMaxY = Mathf.Min(m_resolution - 1, maxY + 1);
+            int copyWidth = copyMaxX - copyMinX + 1;
+
+            for (int y = copyMinY; y <= copyMaxY; y++)
+            {
+                int rowOffset = y * m_resolution + copyMinX;
+                Array.Copy(m_heights, rowOffset, m_workBuffer, rowOffset, copyWidth);
+            }
         }
 
         float tanAngle = Mathf.Tan(reposeAngle * Mathf.Deg2Rad);
@@ -541,6 +781,7 @@ public class SandHeightmapCanvasData
         for (int y = minY; y <= maxY; y++)
         {
             float dy = y - cy;
+            int row = y * m_resolution;
             for (int x = minX; x <= maxX; x++)
             {
                 float dx = x - cx;
@@ -553,7 +794,7 @@ public class SandHeightmapCanvasData
                 float normDist = dist / radiusPx;
                 float falloff = 1f - CalculateSmoothStep(hardEdge, 1f, normDist);
                 float weight = falloff * strength;
-                int idx = y * m_resolution + x;
+                int idx = row + x;
 
                 switch (tool)
                 {
@@ -593,11 +834,11 @@ public class SandHeightmapCanvasData
                                 float diff = h - m_workBuffer[nIdx];
                                 if (diff > maxDiff)
                                 {
-                                    deltaSum -= (diff - maxDiff) * SETTLE_TRANSFER_RATE;
+                                    deltaSum -= (diff - maxDiff) * BRUSH_SETTLE_RATE;
                                 }
                                 else if (-diff > maxDiff)
                                 {
-                                    deltaSum += (-diff - maxDiff) * SETTLE_TRANSFER_RATE;
+                                    deltaSum += (-diff - maxDiff) * BRUSH_SETTLE_RATE;
                                 }
                             }
                             m_heights[idx] = Mathf.Clamp01(m_heights[idx] + deltaSum * Mathf.Clamp01(weight * 2f));
@@ -606,6 +847,8 @@ public class SandHeightmapCanvasData
                 }
             }
         }
+
+        ExpandSettleRect(minX, maxX, minY, maxY);
     }
 
     /// <summary>

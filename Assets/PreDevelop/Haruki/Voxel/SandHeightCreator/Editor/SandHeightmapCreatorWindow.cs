@@ -5,9 +5,21 @@ using UnityEngine;
 /// <summary>
 /// 砂山シミュレーション用のハイトマップテクスチャを、2D キャンバスおよびシーンビュー上の配置オブジェクトへ
 /// 直接ペイントして作成・書き出しできる EditorWindow ツール。
+/// SandHeightmapCanvasHolder を通じて、オブジェクトごとに形状と設定を自動保存・復元します。
 /// </summary>
 public class SandHeightmapCreatorWindow : EditorWindow
 {
+    /// <summary>
+    /// シーンビュー上での操作モード。
+    /// </summary>
+    public enum SceneInteractionMode
+    {
+        /// <summary>砂山オブジェクトへ直接ペイント造形するモード。</summary>
+        MODE_PAINT,
+        /// <summary>Unity標準の移動・回転・スケールギズモで配置調整するモード。</summary>
+        MODE_TRANSFORM
+    }
+
     // ---- 定数 ----
     private const float MIN_WINDOW_WIDTH = 920f;              // ウィンドウの最小幅
     private const float MIN_WINDOW_HEIGHT = 600f;             // ウィンドウの最小高さ
@@ -16,10 +28,14 @@ public class SandHeightmapCreatorWindow : EditorWindow
     private const float STROKE_STEP_RATIO = 0.25f;            // ドラッグ補間間隔（ブラシ半径に対する割合）
     private const float BRUSH_RADIUS_MIN = 0.02f;             // ブラシ半径の最小値（UV比）
     private const float BRUSH_RADIUS_MAX = 0.4f;              // ブラシ半径の最大値（UV比）
-    private const float BRUSH_RESIZE_SENSITIVITY = 0.0012f;   // ドラッグによるブラシサイズ変更の感度
+    private const float BRUSH_STRENGTH_MIN = 0.05f;           // ブラシ強さの最小値
+    private const float BRUSH_STRENGTH_MAX = 1.0f;            // ブラシ強さの最大値
+    private const float BRUSH_RESIZE_SENSITIVITY = 0.0012f;   // 横ドラッグによるブラシ半径変更感度
+    private const float BRUSH_STRENGTH_SENSITIVITY = 0.004f;  // 縦ドラッグによるブラシ強さ変更感度
     private const float DRAG_START_THRESHOLD_PX = 4f;         // クリックとドラッグを区別する移動量閾値(px)
-    private const double AUTO_SETTLE_INTERVAL = 0.03;         // 自動安息角崩しの更新間隔(秒)
-    private const int AUTO_SETTLE_STEPS_PER_TICK = 3;         // 自動安息角崩し1回あたりのステップ数
+    private const double AUTO_SETTLE_INTERVAL = 0.025;        // 自動安息角崩しの更新間隔(秒)
+    private const int AUTO_SETTLE_SWEEP_PAIRS = 2;            // 自動安息角崩し1回あたりの往復スイープ数
+    private const int MANUAL_SETTLE_SWEEP_PAIRS = 12;         // 手動「安息角で崩す」1回の往復スイープ数
     private const double GLOBAL_SMOOTH_INTERVAL = 0.06;       // 全体滑らか長押し時の連続適用間隔(秒)
 
     private static readonly int[] RESOLUTION_OPTIONS = { 64, 128, 256, 512 };
@@ -27,23 +43,26 @@ public class SandHeightmapCreatorWindow : EditorWindow
     private static readonly string[] TOOL_LABELS = { "盛る", "削る", "滑らか", "平坦化", "崩す", "スポイト" };
     private static readonly string[] VIEW_MODE_LABELS = { "立体陰影", "白黒(出力)", "等高線" };
     private static readonly string[] SYMMETRY_LABELS = { "なし", "X対称", "Z対称", "4方向" };
+    private static readonly string[] SCENE_MODE_LABELS = { "ペイントモード", "移動・回転モード" };
 
     // ---- メンバー変数 ----
     private SandHeightmapCanvasData m_canvasData;             // ハイトマップデータ本体
     private SandHeightmapVisualizer m_visualizer;             // 2D視覚化担当
     private SandHeightmapSceneCanvas m_sceneCanvas;           // シーンビューオブジェクト・レイキャスト担当
+    private float[] m_saveBuffer;                             // Holder へ保存する際の一時コピー配列
 
     // 編集設定
     private int m_resolutionIndex = 2;                        // 選択中の解像度インデックス（デフォルト 256）
     private SandHeightmapCanvasData.SandBrushTool m_currentTool = SandHeightmapCanvasData.SandBrushTool.TOOL_RAISE;
     private SandHeightmapCanvasData.SandSymmetryMode m_symmetryMode = SandHeightmapCanvasData.SandSymmetryMode.SYMMETRY_NONE;
     private SandHeightmapVisualizer.SandViewMode m_viewMode = SandHeightmapVisualizer.SandViewMode.VIEW_SHADED;
-    private bool m_enableScenePaint = true;                   // シーンビュー上での直接ペイントを有効にするか
+    private SceneInteractionMode m_sceneMode = SceneInteractionMode.MODE_PAINT; // シーン操作モード
     private bool m_autoSettle = false;                        // 常に安息角へ自動崩しを行うトグル
+    private bool m_syncWithHierarchySelection = true;         // ヒエラルキー選択で保持済みオブジェクトを自動切替するか
 
     // ブラシ設定
     private float m_brushRadius = 0.12f;                      // ブラシ半径（UV比）
-    private float m_brushStrength = 0.5f;                     // ブラシ強さ（0〜1）
+    private float m_brushStrength = 0.5f;                     // ブラシ強さ（0.05〜1.0）
     private float m_brushHardness = 0.25f;                    // ブラシ硬さ（0〜1）
     private float m_flattenTargetHeight = 0.5f;               // 平坦化ツールの目標高さ
 
@@ -63,7 +82,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
     private bool m_isPainting2D;                              // 2Dキャンバスでドラッグ描画中か
     private bool m_isAltSmoothing2D;                          // 2DキャンバスでAlt滑らか中か
     private Vector2 m_lastPaintUv2D;                          // 2Dキャンバス前フレームの描画UV座標
-    private bool m_isResizingBrush2D;                         // 2DキャンバスでCtrlドラッグサイズ変更中か
+    private bool m_isResizingBrush2D;                         // 2DキャンバスでCtrlドラッグ調整中か
 
     // シーンビュー入力状態
     private bool m_isPaintingScene;                           // シーンビューでドラッグ描画中か
@@ -71,12 +90,13 @@ public class SandHeightmapCreatorWindow : EditorWindow
     private Vector2 m_lastPaintUvScene;                       // シーンビュー前フレームの描画UV座標
     private bool m_hasSceneHover;                             // シーンビューカーソルが砂山上にあるか
     private Vector2 m_sceneHoverUv;                           // シーンビューカーソル位置のUV座標
-    private bool m_isResizingBrushScene;                      // シーンビューでCtrlドラッグサイズ変更中か
+    private bool m_isResizingBrushScene;                      // シーンビューでCtrlドラッグ調整中か
 
-    // ドラッグサイズ変更共通状態
-    private Vector2 m_resizeStartMousePos;                    // サイズ変更開始時のマウス座標
-    private float m_resizeStartRadius;                        // サイズ変更開始時のブラシ半径
-    private Vector2 m_resizeAnchorUv;                         // サイズ変更中の固定アンカーUV座標
+    // ドラッグサイズ・強さ調整共通状態
+    private Vector2 m_resizeStartMousePos;                    // 調整開始時のマウス座標
+    private float m_resizeStartRadius;                        // 調整開始時のブラシ半径
+    private float m_resizeStartStrength;                      // 調整開始時のブラシ強さ
+    private Vector2 m_resizeAnchorUv;                         // 調整中の固定アンカーUV座標
     private bool m_resizeHasDragged;                          // 閾値以上ドラッグしたか
 
     // 連続処理・UI状態
@@ -126,13 +146,31 @@ public class SandHeightmapCreatorWindow : EditorWindow
         EditorApplication.update -= OnEditorUpdate;
         EditorApplication.update += OnEditorUpdate;
 
+        EditorApplication.playModeStateChanged -= HandlePlayModeStateChanged;
+        EditorApplication.playModeStateChanged += HandlePlayModeStateChanged;
+
+        // 起動時に Holder 付きオブジェクトが選択されていれば自動で復元する
+        if (!m_sceneCanvas.HasValidTarget && Selection.activeGameObject != null)
+        {
+            SandHeightmapCanvasHolder selectedHolder = Selection.activeGameObject.GetComponent<SandHeightmapCanvasHolder>();
+            if (selectedHolder != null)
+            {
+                SwitchTargetObject(Selection.activeGameObject);
+            }
+        }
+
         m_isVisualDirty = true;
     }
 
     private void OnDisable()
     {
+        SaveStateToTargetHolder();
+
         SceneView.duringSceneGui -= OnSceneGUI;
         EditorApplication.update -= OnEditorUpdate;
+        EditorApplication.playModeStateChanged -= HandlePlayModeStateChanged;
+
+        Tools.hidden = false;
 
         m_isHoldingGlobalSmooth = false;
         m_isAutoSettling = false;
@@ -147,11 +185,50 @@ public class SandHeightmapCreatorWindow : EditorWindow
 
     private void OnLostFocus()
     {
-        m_isHoldingGlobalSmooth = false;
+        if (m_isHoldingGlobalSmooth)
+        {
+            m_isHoldingGlobalSmooth = false;
+            SaveStateToTargetHolder();
+        }
     }
 
     /// <summary>
-    /// エディタ更新ループで連続スムージングと常時安息角崩しを処理します。
+    /// ヒエラルキー上で保持済みオブジェクトを選択した際、自動的にツールへ読み込みます。
+    /// </summary>
+    private void OnSelectionChange()
+    {
+        if (!m_syncWithHierarchySelection || Application.isPlaying || m_sceneCanvas == null)
+        {
+            return;
+        }
+
+        GameObject selected = Selection.activeGameObject;
+        if (selected == null || selected == m_sceneCanvas.TargetObject)
+        {
+            return;
+        }
+
+        if (selected.GetComponent<SandHeightmapCanvasHolder>() != null)
+        {
+            SwitchTargetObject(selected);
+        }
+    }
+
+    /// <summary>
+    /// プレイモード移行時に現在の編集内容を保存し、ツールギズモを復元します。
+    /// </summary>
+    private void HandlePlayModeStateChanged(PlayModeStateChange state)
+    {
+        if (state == PlayModeStateChange.ExitingEditMode)
+        {
+            SaveStateToTargetHolder();
+            Tools.hidden = false;
+            m_isHoldingGlobalSmooth = false;
+        }
+    }
+
+    /// <summary>
+    /// エディタ更新ループで連続スムージングと高速自動安息角崩しを処理します。
     /// </summary>
     private void OnEditorUpdate()
     {
@@ -163,7 +240,6 @@ public class SandHeightmapCreatorWindow : EditorWindow
         double now = EditorApplication.timeSinceStartup;
         bool updated = false;
 
-        // 「全体を滑らかに」ボタン長押し中の連続適用
         if (m_isHoldingGlobalSmooth && now >= m_nextGlobalSmoothTime)
         {
             m_canvasData.ApplyGlobalSmooth(1);
@@ -175,10 +251,15 @@ public class SandHeightmapCreatorWindow : EditorWindow
             updated = true;
         }
 
-        // トグルON時のリアルタイム安息角崩し
         if (m_autoSettle && m_isAutoSettling && now >= m_nextAutoSettleTime)
         {
-            bool moved = m_canvasData.ApplyGlobalSettle(m_reposeAngle, m_areaSizeXZ, m_maxHeight, AUTO_SETTLE_STEPS_PER_TICK);
+            bool moved = m_canvasData.ApplyFastSettle(
+                m_reposeAngle,
+                m_areaSizeXZ,
+                m_maxHeight,
+                AUTO_SETTLE_SWEEP_PAIRS,
+                false
+            );
             m_nextAutoSettleTime = now + AUTO_SETTLE_INTERVAL;
 
             if (moved)
@@ -188,6 +269,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
             else
             {
                 m_isAutoSettling = false;
+                SaveStateToTargetHolder();
             }
         }
 
@@ -221,21 +303,147 @@ public class SandHeightmapCreatorWindow : EditorWindow
         EditorGUILayout.EndHorizontal();
     }
 
+    // ---- オブジェクト設定の保存・復元 ----
+    /// <summary>
+    /// 編集対象オブジェクトを安全に切り替えます。切り替え前に現対象へ保存し、新対象から復元します。
+    /// </summary>
+    private void SwitchTargetObject(GameObject nextTarget)
+    {
+        if (m_sceneCanvas == null)
+        {
+            return;
+        }
+
+        if (m_sceneCanvas.TargetObject == nextTarget)
+        {
+            return;
+        }
+
+        // 切り替え前のオブジェクトへ最新状態を保存
+        SaveStateToTargetHolder();
+
+        m_sceneCanvas.SetTargetObject(nextTarget);
+        m_isAutoSettling = false;
+
+        if (m_sceneCanvas.HasValidTarget)
+        {
+            SandHeightmapCanvasHolder holder = m_sceneCanvas.GetHolder();
+            if (holder != null && holder.HasSavedData)
+            {
+                LoadStateFromHolder(holder);
+            }
+            else
+            {
+                SaveStateToTargetHolder();
+            }
+        }
+
+        MarkDirty(false);
+    }
+
+    /// <summary>
+    /// 現在の設定とハイトマップデータを対象オブジェクトの SandHeightmapCanvasHolder へ保存します。
+    /// </summary>
+    private void SaveStateToTargetHolder()
+    {
+        if (m_sceneCanvas == null || !m_sceneCanvas.HasValidTarget || m_canvasData == null)
+        {
+            return;
+        }
+
+        SandHeightmapCanvasHolder holder = m_sceneCanvas.GetOrAddHolder();
+        if (holder == null)
+        {
+            return;
+        }
+
+        m_canvasData.CopyHeightsTo(ref m_saveBuffer);
+        holder.SaveCanvasState(
+            m_canvasData.Resolution,
+            m_saveBuffer,
+            m_areaSizeXZ,
+            m_maxHeight,
+            m_reposeAngle,
+            m_autoSettle,
+            m_noiseFrequency,
+            m_noiseSeed,
+            m_edgeFadeMargin,
+            m_exportFileName
+        );
+
+        EditorUtility.SetDirty(holder);
+    }
+
+    /// <summary>
+    /// 指定された SandHeightmapCanvasHolder から設定とハイトマップデータをウィンドウへ復元します。
+    /// </summary>
+    /// <returns>
+    /// true：保存済みデータを正常に復元しました。
+    /// false：有効な保存データがありません。
+    /// </returns>
+    private bool LoadStateFromHolder(SandHeightmapCanvasHolder holder)
+    {
+        if (holder == null || !holder.HasSavedData || m_canvasData == null)
+        {
+            return false;
+        }
+
+        if (!m_canvasData.LoadFromHeightArray(holder.Heights, holder.Resolution))
+        {
+            return false;
+        }
+
+        m_resolutionIndex = FindResolutionIndex(holder.Resolution);
+        m_areaSizeXZ = holder.AreaSizeXZ;
+        m_maxHeight = holder.MaxHeight;
+        m_reposeAngle = holder.ReposeAngle;
+        m_autoSettle = holder.AutoSettle;
+        m_noiseFrequency = holder.NoiseFrequency;
+        m_noiseSeed = holder.NoiseSeed;
+        m_edgeFadeMargin = holder.EdgeFadeMargin;
+        m_exportFileName = string.IsNullOrEmpty(holder.ExportFileName) ? "SandHeightmap" : holder.ExportFileName;
+        m_isAutoSettling = false;
+        return true;
+    }
+
+    /// <summary>
+    /// 解像度に対応するプルダウンインデックスを検索します。
+    /// </summary>
+    private static int FindResolutionIndex(int resolution)
+    {
+        for (int i = 0; i < RESOLUTION_OPTIONS.Length; i++)
+        {
+            if (RESOLUTION_OPTIONS[i] == resolution)
+            {
+                return i;
+            }
+        }
+
+        return 2;
+    }
+
     // ---- シーンビュー直接スカルプト ----
     /// <summary>
-    /// SceneView 上でのオブジェクト直接ペイント、ドラッグサイズ変更、Alt滑らか、および3Dカーソル表示を行います。
+    /// SceneView 上でのペイントモード／移動・回転モード制御と3Dガイド描画を行います。
     /// </summary>
     private void OnSceneGUI(SceneView sceneView)
     {
         if (m_canvasData == null || m_sceneCanvas == null || !m_sceneCanvas.HasValidTarget)
         {
+            Tools.hidden = false;
             return;
         }
 
         Event evt = Event.current;
         HandleKeyboardShortcuts(evt);
 
-        bool canPaintInScene = m_enableScenePaint && !Application.isPlaying;
+        bool canPaintInScene = (m_sceneMode == SceneInteractionMode.MODE_PAINT) && !Application.isPlaying;
+
+        bool isTargetSelected = Selection.activeGameObject == m_sceneCanvas.TargetObject;
+        Tools.hidden = canPaintInScene && isTargetSelected;
+
+        Rect overlayRect = new Rect(12f, 12f, 470f, 58f);
+        bool isMouseOverOverlay = overlayRect.Contains(evt.mousePosition);
 
         if (canPaintInScene)
         {
@@ -243,6 +451,10 @@ public class SandHeightmapCreatorWindow : EditorWindow
             {
                 m_hasSceneHover = true;
                 m_sceneHoverUv = m_resizeAnchorUv;
+            }
+            else if (isMouseOverOverlay)
+            {
+                m_hasSceneHover = false;
             }
             else
             {
@@ -257,8 +469,8 @@ public class SandHeightmapCreatorWindow : EditorWindow
                 );
             }
 
-            // 砂山上にポインターがある間、または操作継続中はシーン選択イベントを横取りしてペイント優先にする
-            bool captureDefaultControl = !evt.alt || m_hasSceneHover || m_isPaintingScene || m_isResizingBrushScene;
+            bool captureDefaultControl = !isMouseOverOverlay
+                && (!evt.alt || m_hasSceneHover || m_isPaintingScene || m_isResizingBrushScene);
             int controlId = GUIUtility.GetControlID(FocusType.Passive);
             if (evt.type == EventType.Layout && captureDefaultControl)
             {
@@ -270,7 +482,10 @@ public class SandHeightmapCreatorWindow : EditorWindow
                 m_hoveredHeight = m_canvasData.SampleBilinear(m_sceneHoverUv.x, m_sceneHoverUv.y);
             }
 
-            HandleSceneMouseInput(evt, sceneView);
+            if (!isMouseOverOverlay || m_isPaintingScene || m_isResizingBrushScene)
+            {
+                HandleSceneMouseInput(evt, sceneView);
+            }
 
             if (evt.type == EventType.MouseMove)
             {
@@ -295,23 +510,23 @@ public class SandHeightmapCreatorWindow : EditorWindow
             canPaintInScene && m_hasSceneHover,
             m_sceneHoverUv,
             m_brushRadius,
+            m_brushStrength,
             cursorState
         );
 
-        if (canPaintInScene)
+        if (!Application.isPlaying)
         {
-            DrawSceneOverlayInfo();
+            DrawSceneOverlayInfo(overlayRect);
         }
     }
 
     /// <summary>
-    /// シーンビュー上の左クリック・ドラッグ（ペイント / Alt滑らか / Ctrlサイズ変更・スポイト）を処理します。
+    /// シーンビュー上の左クリック・ドラッグ（ペイント / Alt滑らか / Ctrl半径・強さ調整・スポイト）を処理します。
     /// </summary>
     private void HandleSceneMouseInput(Event evt, SceneView sceneView)
     {
         if (evt.type == EventType.MouseDown && evt.button == 0 && m_hasSceneHover)
         {
-            // Ctrl + 左ドラッグでブラシサイズ変更（動かさず離すとスポイト）
             if (evt.control || evt.command)
             {
                 BeginBrushResize(evt.mousePosition, m_sceneHoverUv, true);
@@ -321,7 +536,6 @@ public class SandHeightmapCreatorWindow : EditorWindow
                 return;
             }
 
-            // Alt + 左クリック/ドラッグは一時的に「滑らかにする」ブラシ
             if (evt.alt)
             {
                 m_canvasData.RecordUndoSnapshot();
@@ -389,6 +603,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
             {
                 m_isPaintingScene = false;
                 m_isAltSmoothingScene = false;
+                SaveStateToTargetHolder();
                 evt.Use();
                 sceneView.Repaint();
                 Repaint();
@@ -420,25 +635,72 @@ public class SandHeightmapCreatorWindow : EditorWindow
     }
 
     /// <summary>
-    /// シーンビュー左上に簡易操作ガイドと現在の状態を表示します。
+    /// シーンビュー左上に操作ガイドとモード切替ボタンを表示します。
     /// </summary>
-    private void DrawSceneOverlayInfo()
+    private void DrawSceneOverlayInfo(Rect boxRect)
     {
         Handles.BeginGUI();
-        Rect boxRect = new Rect(12f, 12f, 440f, 48f);
         GUI.Box(boxRect, GUIContent.none, EditorStyles.helpBox);
 
-        string modeText = m_isResizingBrushScene
-            ? $"ブラシサイズ変更中: {m_brushRadius:F2}"
-            : $"Sand Heightmap 編集 [{TOOL_LABELS[(int)m_currentTool]}]" + (m_autoSettle ? " [自動安息角ON]" : string.Empty);
+        bool isPaintMode = m_sceneMode == SceneInteractionMode.MODE_PAINT;
+        string title;
+        if (m_isResizingBrushScene)
+        {
+            title = $"ブラシ調整中  半径(横): {m_brushRadius:F2}  /  強さ(縦): {m_brushStrength:F2}";
+        }
+        else if (isPaintMode)
+        {
+            title = $"ペイント中 [{TOOL_LABELS[(int)m_currentTool]}]" + (m_autoSettle ? " [自動安息角ON]" : string.Empty);
+        }
+        else
+        {
+            title = "移動・回転モード（W/E/R でオブジェクトを配置調整）";
+        }
 
-        GUI.Label(new Rect(boxRect.x + 8f, boxRect.y + 4f, boxRect.width - 16f, 18f), modeText, EditorStyles.boldLabel);
-        GUI.Label(
-            new Rect(boxRect.x + 8f, boxRect.y + 24f, boxRect.width - 16f, 18f),
-            "左ドラッグ:造形 | Shift:反転 | Alt+左:滑らか | Ctrl+左ドラッグ:サイズ変更 (クリック:スポイト)",
-            EditorStyles.miniLabel
-        );
+        GUI.Label(new Rect(boxRect.x + 8f, boxRect.y + 6f, boxRect.width - 146f, 18f), title, EditorStyles.boldLabel);
+
+        string switchLabel = isPaintMode ? "移動・回転へ切替" : "ペイントへ切替";
+        if (GUI.Button(new Rect(boxRect.xMax - 134f, boxRect.y + 4f, 126f, 22f), switchLabel))
+        {
+            SetSceneMode(isPaintMode ? SceneInteractionMode.MODE_TRANSFORM : SceneInteractionMode.MODE_PAINT);
+        }
+
+        string hint = isPaintMode
+            ? "左ドラッグ:造形 | Shift:反転 | Alt+左:滑らか | Ctrl+左ドラッグ:横=半径 縦=強さ"
+            : "通常のUnityギズモで移動・回転できます。造形に戻るには右上のボタンを押してください。";
+        GUI.Label(new Rect(boxRect.x + 8f, boxRect.y + 32f, boxRect.width - 16f, 18f), hint, EditorStyles.miniLabel);
+
         Handles.EndGUI();
+    }
+
+    /// <summary>
+    /// シーンビュー操作モード（ペイント / 移動・回転）を切り替えます。
+    /// </summary>
+    private void SetSceneMode(SceneInteractionMode mode)
+    {
+        m_sceneMode = mode;
+
+        if (m_sceneMode == SceneInteractionMode.MODE_TRANSFORM)
+        {
+            Tools.hidden = false;
+            m_isPaintingScene = false;
+            m_isResizingBrushScene = false;
+            if (m_sceneCanvas != null && m_sceneCanvas.HasValidTarget)
+            {
+                Selection.activeGameObject = m_sceneCanvas.TargetObject;
+                if (Tools.current == Tool.None || Tools.current == Tool.View)
+                {
+                    Tools.current = Tool.Move;
+                }
+            }
+        }
+        else if (m_sceneCanvas != null && m_sceneCanvas.HasValidTarget && Selection.activeGameObject == m_sceneCanvas.TargetObject)
+        {
+            Tools.hidden = true;
+        }
+
+        Repaint();
+        SceneView.RepaintAll();
     }
 
     // ---- ウィンドウ UI 描画 ----
@@ -484,6 +746,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
 
         if (GUILayout.Button("PNG 書き出し", EditorStyles.toolbarButton, GUILayout.Width(92f)))
         {
+            SaveStateToTargetHolder();
             SandHeightmapExporter.ExportHeightmapPng(m_canvasData, m_exportFileName);
         }
 
@@ -518,10 +781,21 @@ public class SandHeightmapCreatorWindow : EditorWindow
         DrawBrushCursor2D(canvasRect);
 
         EditorGUILayout.BeginHorizontal(EditorStyles.helpBox);
-        string heightInfo = m_hoveredHeight >= 0f
-            ? $"カーソル高さ: {m_hoveredHeight:F2} ({m_hoveredHeight * m_maxHeight:F2}m)"
-            : "Alt+左: 滑らか | Shift+左: 反転 | Ctrl+左ドラッグ: ブラシサイズ変更";
-        GUILayout.Label(heightInfo, EditorStyles.miniLabel);
+        string statusInfo;
+        if (m_isResizingBrush2D || m_isResizingBrushScene)
+        {
+            statusInfo = $"ブラシ調整中: 半径(横) {m_brushRadius:F2} / 強さ(縦) {m_brushStrength:F2}";
+        }
+        else if (m_hoveredHeight >= 0f)
+        {
+            statusInfo = $"カーソル高さ: {m_hoveredHeight:F2} ({m_hoveredHeight * m_maxHeight:F2}m)";
+        }
+        else
+        {
+            statusInfo = "Alt+左:滑らか | Shift+左:反転 | Ctrl+左ドラッグ:横=半径 縦=強さ";
+        }
+
+        GUILayout.Label(statusInfo, EditorStyles.miniLabel);
         GUILayout.FlexibleSpace();
         GUILayout.Label($"解像度: {m_canvasData.Resolution}x{m_canvasData.Resolution}", EditorStyles.miniLabel);
         EditorGUILayout.EndHorizontal();
@@ -547,13 +821,22 @@ public class SandHeightmapCreatorWindow : EditorWindow
     }
 
     /// <summary>
-    /// シーンビュー上の編集対象オブジェクト・サイズ・自動安息角設定セクションを描画します。
+    /// シーンビュー上の編集対象オブジェクト・モード切替・サイズ・自動安息角設定セクションを描画します。
     /// </summary>
     private void DrawSceneTargetSection()
     {
         EditorGUILayout.Space(4f);
-        EditorGUILayout.LabelField("シーンビュー直接編集", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("シーンビュー編集・配置", EditorStyles.boldLabel);
         EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+
+        EditorGUI.BeginChangeCheck();
+        int nextMode = GUILayout.Toolbar((int)m_sceneMode, SCENE_MODE_LABELS, GUILayout.Height(26f));
+        if (EditorGUI.EndChangeCheck())
+        {
+            SetSceneMode((SceneInteractionMode)nextMode);
+        }
+
+        EditorGUILayout.Space(4f);
 
         EditorGUI.BeginChangeCheck();
         GameObject nextTarget = (GameObject)EditorGUILayout.ObjectField(
@@ -564,14 +847,17 @@ public class SandHeightmapCreatorWindow : EditorWindow
         );
         if (EditorGUI.EndChangeCheck())
         {
-            m_sceneCanvas.SetTargetObject(nextTarget);
-            MarkDirty(false);
+            SwitchTargetObject(nextTarget);
         }
+
+        m_syncWithHierarchySelection = EditorGUILayout.Toggle("選択オブジェクトに自動連動", m_syncWithHierarchySelection);
 
         EditorGUILayout.BeginHorizontal();
         if (GUILayout.Button("シーンに新規作成"))
         {
+            SaveStateToTargetHolder();
             m_sceneCanvas.CreateSceneTargetObject(m_canvasData, m_areaSizeXZ, m_maxHeight);
+            SaveStateToTargetHolder();
             MarkDirty(false);
         }
         using (new EditorGUI.DisabledScope(!m_sceneCanvas.HasValidTarget))
@@ -583,16 +869,9 @@ public class SandHeightmapCreatorWindow : EditorWindow
         }
         EditorGUILayout.EndHorizontal();
 
-        EditorGUI.BeginChangeCheck();
-        m_enableScenePaint = EditorGUILayout.Toggle("シーンビュー直接ペイント", m_enableScenePaint);
-        if (EditorGUI.EndChangeCheck())
-        {
-            SceneView.RepaintAll();
-        }
-
         if (!m_sceneCanvas.HasValidTarget)
         {
-            EditorGUILayout.HelpBox("「シーンに新規作成」を押すか、シーン上の GameObject を割り当てるとシーンビュー上で直接描けます。", MessageType.Info);
+            EditorGUILayout.HelpBox("「シーンに新規作成」を押すか、シーン上の GameObject を割り当てると設定と形状がそのオブジェクトに保存されます。", MessageType.Info);
         }
         else if (Application.isPlaying)
         {
@@ -607,17 +886,23 @@ public class SandHeightmapCreatorWindow : EditorWindow
         m_maxHeight = EditorGUILayout.Slider("最大高さ (m)", m_maxHeight, 0.5f, 30f);
         if (EditorGUI.EndChangeCheck())
         {
+            m_canvasData.MarkAllDirtyForSettle();
+            SaveStateToTargetHolder();
             MarkDirty(m_autoSettle);
         }
 
         EditorGUI.BeginChangeCheck();
         m_reposeAngle = EditorGUILayout.Slider("安息角 (度)", m_reposeAngle, 10f, 60f);
-        if (EditorGUI.EndChangeCheck() && m_autoSettle)
+        if (EditorGUI.EndChangeCheck())
         {
-            m_isAutoSettling = true;
+            SaveStateToTargetHolder();
+            if (m_autoSettle)
+            {
+                m_canvasData.MarkAllDirtyForSettle();
+                m_isAutoSettling = true;
+            }
         }
 
-        // トグルボタン：常に安息角へ自動崩し
         EditorGUILayout.Space(2f);
         EditorGUI.BeginChangeCheck();
         bool nextAutoSettle = GUILayout.Toggle(m_autoSettle, "常に安息角で自動的に崩す", GUI.skin.button, GUILayout.Height(24f));
@@ -627,12 +912,14 @@ public class SandHeightmapCreatorWindow : EditorWindow
             if (m_autoSettle)
             {
                 m_canvasData.RecordUndoSnapshot();
+                m_canvasData.MarkAllDirtyForSettle();
                 m_isAutoSettling = true;
             }
             else
             {
                 m_isAutoSettling = false;
             }
+            SaveStateToTargetHolder();
             SceneView.RepaintAll();
         }
 
@@ -645,11 +932,11 @@ public class SandHeightmapCreatorWindow : EditorWindow
     private void DrawBrushSettingsSection()
     {
         EditorGUILayout.Space(6f);
-        EditorGUILayout.LabelField("ブラシ設定", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("ブラシ設定 (Ctrl+左ドラッグ: 横=半径 / 縦=強さ)", EditorStyles.boldLabel);
         EditorGUILayout.BeginVertical(EditorStyles.helpBox);
 
-        m_brushRadius = EditorGUILayout.Slider("半径 (Ctrl+左ドラッグ)", m_brushRadius, BRUSH_RADIUS_MIN, BRUSH_RADIUS_MAX);
-        m_brushStrength = EditorGUILayout.Slider("強さ", m_brushStrength, 0.05f, 1.0f);
+        m_brushRadius = EditorGUILayout.Slider("半径", m_brushRadius, BRUSH_RADIUS_MIN, BRUSH_RADIUS_MAX);
+        m_brushStrength = EditorGUILayout.Slider("強さ", m_brushStrength, BRUSH_STRENGTH_MIN, BRUSH_STRENGTH_MAX);
         m_brushHardness = EditorGUILayout.Slider("硬さ (輪郭)", m_brushHardness, 0.0f, 0.95f);
 
         if (m_currentTool == SandHeightmapCanvasData.SandBrushTool.TOOL_FLATTEN ||
@@ -685,16 +972,20 @@ public class SandHeightmapCreatorWindow : EditorWindow
         {
             m_canvasData.RecordUndoSnapshot();
             m_canvasData.FillAll(0f);
+            m_isAutoSettling = false;
+            SaveStateToTargetHolder();
             MarkDirty(false);
         }
         if (GUILayout.Button("円錐プリセット"))
         {
             m_canvasData.RecordUndoSnapshot();
             m_canvasData.GenerateConePreset(0.85f, 0.42f);
+            SaveStateToTargetHolder();
             MarkDirty(m_autoSettle);
         }
         EditorGUILayout.EndHorizontal();
 
+        EditorGUI.BeginChangeCheck();
         m_noiseFrequency = EditorGUILayout.Slider("砂丘ノイズ密度", m_noiseFrequency, 1f, 8f);
         EditorGUILayout.BeginHorizontal();
         m_noiseSeed = EditorGUILayout.FloatField("シード", m_noiseSeed);
@@ -703,11 +994,16 @@ public class SandHeightmapCreatorWindow : EditorWindow
             m_noiseSeed = Random.Range(0f, 999f);
         }
         EditorGUILayout.EndHorizontal();
+        if (EditorGUI.EndChangeCheck())
+        {
+            SaveStateToTargetHolder();
+        }
 
         if (GUILayout.Button("砂丘ノイズを生成"))
         {
             m_canvasData.RecordUndoSnapshot();
             m_canvasData.GenerateDunesPreset(m_noiseFrequency, 0.85f, m_noiseSeed, true);
+            SaveStateToTargetHolder();
             MarkDirty(m_autoSettle);
         }
 
@@ -719,20 +1015,27 @@ public class SandHeightmapCreatorWindow : EditorWindow
 
         EditorGUILayout.BeginHorizontal();
         DrawContinuousGlobalSmoothButton();
-        if (GUILayout.Button("安息角で崩す (1回)"))
+        if (GUILayout.Button("安息角で崩す (一括)"))
         {
             m_canvasData.RecordUndoSnapshot();
-            m_canvasData.ApplyGlobalSettle(m_reposeAngle, m_areaSizeXZ, m_maxHeight, 40);
-            MarkDirty(false);
+            m_canvasData.ApplyFastSettle(m_reposeAngle, m_areaSizeXZ, m_maxHeight, MANUAL_SETTLE_SWEEP_PAIRS, true);
+            SaveStateToTargetHolder();
+            MarkDirty(m_autoSettle);
         }
         EditorGUILayout.EndHorizontal();
 
         EditorGUILayout.BeginHorizontal();
+        EditorGUI.BeginChangeCheck();
         m_edgeFadeMargin = EditorGUILayout.Slider("外周フェード幅", m_edgeFadeMargin, 0.02f, 0.35f);
+        if (EditorGUI.EndChangeCheck())
+        {
+            SaveStateToTargetHolder();
+        }
         if (GUILayout.Button("適用", GUILayout.Width(48f)))
         {
             m_canvasData.RecordUndoSnapshot();
             m_canvasData.ApplyEdgeFade(m_edgeFadeMargin);
+            SaveStateToTargetHolder();
             MarkDirty(m_autoSettle);
         }
         EditorGUILayout.EndHorizontal();
@@ -742,12 +1045,14 @@ public class SandHeightmapCreatorWindow : EditorWindow
         {
             m_canvasData.RecordUndoSnapshot();
             m_canvasData.NormalizeHeights();
+            SaveStateToTargetHolder();
             MarkDirty(m_autoSettle);
         }
         if (GUILayout.Button("高さを反転"))
         {
             m_canvasData.RecordUndoSnapshot();
             m_canvasData.InvertHeights();
+            SaveStateToTargetHolder();
             MarkDirty(m_autoSettle);
         }
         EditorGUILayout.EndHorizontal();
@@ -776,6 +1081,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
         else if (m_isHoldingGlobalSmooth && (evt.rawType == EventType.MouseUp || evt.type == EventType.Ignore))
         {
             m_isHoldingGlobalSmooth = false;
+            SaveStateToTargetHolder();
             Repaint();
         }
 
@@ -797,6 +1103,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
         {
             m_resolutionIndex = newResIndex;
             m_canvasData.ResizeResolution(RESOLUTION_OPTIONS[m_resolutionIndex]);
+            SaveStateToTargetHolder();
             MarkDirty(false);
         }
 
@@ -808,15 +1115,23 @@ public class SandHeightmapCreatorWindow : EditorWindow
             {
                 if (SandHeightmapExporter.ImportHeightmapTexture(m_importTexture, m_canvasData))
                 {
+                    SaveStateToTargetHolder();
                     MarkDirty(m_autoSettle);
                 }
             }
         }
 
         EditorGUILayout.Space(6f);
+        EditorGUI.BeginChangeCheck();
         m_exportFileName = EditorGUILayout.TextField("出力ファイル名", m_exportFileName);
+        if (EditorGUI.EndChangeCheck())
+        {
+            SaveStateToTargetHolder();
+        }
+
         if (GUILayout.Button("ハイトマップを PNG 書き出し", GUILayout.Height(30f)))
         {
+            SaveStateToTargetHolder();
             SandHeightmapExporter.ExportHeightmapPng(m_canvasData, m_exportFileName);
         }
 
@@ -825,7 +1140,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
 
     // ---- 2D キャンバス入力・ガイド描画 ----
     /// <summary>
-    /// 2D キャンバス上のマウス操作（ペイント / Alt滑らか / Ctrlサイズ変更・スポイト）を処理します。
+    /// 2D キャンバス上のマウス操作（ペイント / Alt滑らか / Ctrl半径・強さ調整・スポイト）を処理します。
     /// </summary>
     private void HandleCanvas2DMouseInput(Rect canvasRect)
     {
@@ -851,7 +1166,6 @@ public class SandHeightmapCreatorWindow : EditorWindow
         {
             Vector2 uv = ConvertMouseToUv(evt.mousePosition, canvasRect);
 
-            // Ctrl + 左ドラッグでサイズ変更（動かず離すとスポイト）
             if (evt.control || evt.command)
             {
                 BeginBrushResize(evt.mousePosition, uv, false);
@@ -860,7 +1174,6 @@ public class SandHeightmapCreatorWindow : EditorWindow
                 return;
             }
 
-            // Alt + 左クリック/ドラッグで一時的に滑らかブラシ
             if (evt.alt)
             {
                 m_canvasData.RecordUndoSnapshot();
@@ -919,19 +1232,21 @@ public class SandHeightmapCreatorWindow : EditorWindow
             {
                 m_isPainting2D = false;
                 m_isAltSmoothing2D = false;
+                SaveStateToTargetHolder();
                 Repaint();
             }
         }
     }
 
-    // ---- 共通ブラシ・サイズ変更・スポイト処理 ----
+    // ---- 共通ブラシ・半径/強さ調整・スポイト処理 ----
     /// <summary>
-    /// ドラッグによるブラシサイズ変更を開始します。
+    /// ドラッグによるブラシ半径（横）・強さ（縦）の調整を開始します。
     /// </summary>
     private void BeginBrushResize(Vector2 mousePos, Vector2 anchorUv, bool isSceneView)
     {
         m_resizeStartMousePos = mousePos;
         m_resizeStartRadius = m_brushRadius;
+        m_resizeStartStrength = m_brushStrength;
         m_resizeAnchorUv = anchorUv;
         m_resizeHasDragged = false;
 
@@ -946,12 +1261,12 @@ public class SandHeightmapCreatorWindow : EditorWindow
     }
 
     /// <summary>
-    /// 横方向のマウスドラッグ量からブラシ半径を更新します。
+    /// 横方向ドラッグでブラシ半径、縦方向ドラッグ（上＝強・下＝弱）でブラシ強さを更新します。
     /// </summary>
     private void UpdateBrushResize(Vector2 currentMousePos)
     {
-        float deltaX = currentMousePos.x - m_resizeStartMousePos.x;
-        if (Mathf.Abs(deltaX) >= DRAG_START_THRESHOLD_PX)
+        Vector2 delta = currentMousePos - m_resizeStartMousePos;
+        if (delta.magnitude >= DRAG_START_THRESHOLD_PX)
         {
             m_resizeHasDragged = true;
         }
@@ -959,15 +1274,21 @@ public class SandHeightmapCreatorWindow : EditorWindow
         if (m_resizeHasDragged)
         {
             m_brushRadius = Mathf.Clamp(
-                m_resizeStartRadius + deltaX * BRUSH_RESIZE_SENSITIVITY,
+                m_resizeStartRadius + delta.x * BRUSH_RESIZE_SENSITIVITY,
                 BRUSH_RADIUS_MIN,
                 BRUSH_RADIUS_MAX
+            );
+
+            m_brushStrength = Mathf.Clamp(
+                m_resizeStartStrength - delta.y * BRUSH_STRENGTH_SENSITIVITY,
+                BRUSH_STRENGTH_MIN,
+                BRUSH_STRENGTH_MAX
             );
         }
     }
 
     /// <summary>
-    /// ブラシサイズ変更を終了します。ドラッグが発生しなかった場合はスポイトとして高さを取得します。
+    /// ブラシ調整を終了します。ドラッグが発生しなかった場合はスポイトとして高さを取得します。
     /// </summary>
     private void EndBrushResize(bool isSceneView)
     {
@@ -1047,6 +1368,11 @@ public class SandHeightmapCreatorWindow : EditorWindow
             m_maxHeight
         );
 
+        if (m_autoSettle)
+        {
+            m_canvasData.ApplyFastSettle(m_reposeAngle, m_areaSizeXZ, m_maxHeight, 1, false);
+        }
+
         MarkDirty(m_autoSettle);
     }
 
@@ -1075,7 +1401,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
     }
 
     /// <summary>
-    /// 2D キャンバス上にブラシ範囲の円カーソルを描画します。
+    /// 2D キャンバス上にブラシ範囲（および調整中の強さ内側円）のカーソルを描画します。
     /// </summary>
     private void DrawBrushCursor2D(Rect canvasRect)
     {
@@ -1115,6 +1441,12 @@ public class SandHeightmapCreatorWindow : EditorWindow
         Handles.BeginGUI();
         Handles.color = cursorColor;
         DrawSingleCursorDisc(canvasRect, uv, radiusPx);
+
+        if (m_isResizingBrush2D)
+        {
+            Handles.color = new Color(1f, 0.55f, 0.15f, 0.9f);
+            DrawSingleCursorDisc(canvasRect, uv, radiusPx * Mathf.Clamp01(m_brushStrength));
+        }
 
         Handles.color = new Color(0.3f, 0.9f, 1f, 0.6f);
         if (m_symmetryMode == SandHeightmapCanvasData.SandSymmetryMode.SYMMETRY_X ||
@@ -1191,25 +1523,27 @@ public class SandHeightmapCreatorWindow : EditorWindow
     }
 
     /// <summary>
-    /// Undo を実行して2D・シーンビュー両方を更新します。
+    /// Undo を実行して保存状態と2D・シーンビュー両方を更新します。
     /// </summary>
     private void ExecuteUndo()
     {
         if (m_canvasData.TryUndo())
         {
             m_isAutoSettling = false;
+            SaveStateToTargetHolder();
             MarkDirty(false);
         }
     }
 
     /// <summary>
-    /// Redo を実行して2D・シーンビュー両方を更新します。
+    /// Redo を実行して保存状態と2D・シーンビュー両方を更新します。
     /// </summary>
     private void ExecuteRedo()
     {
         if (m_canvasData.TryRedo())
         {
             m_isAutoSettling = false;
+            SaveStateToTargetHolder();
             MarkDirty(false);
         }
     }

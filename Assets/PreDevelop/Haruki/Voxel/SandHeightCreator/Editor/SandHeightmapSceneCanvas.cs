@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 /// <summary>
 /// シーンビュー上に配置した対象オブジェクトへハイトマップメッシュをリアルタイム反映し、
-/// SceneView 上でのレイキャストおよび表面追従3Dブラシカーソル描画を担当するクラス。
+/// SceneView 上でのレイキャスト、3Dブラシカーソル描画、および Holder コンポーネント連携を担当するクラス。
 /// </summary>
 public class SandHeightmapSceneCanvas
 {
@@ -20,7 +20,7 @@ public class SandHeightmapSceneCanvas
         CURSOR_INVERTED,
         /// <summary>Alt一時滑らかブラシ。</summary>
         CURSOR_SMOOTH,
-        /// <summary>ドラッグでブラシサイズ変更中。</summary>
+        /// <summary>ドラッグでブラシサイズ・強さ変更中。</summary>
         CURSOR_RESIZING
     }
 
@@ -52,6 +52,7 @@ public class SandHeightmapSceneCanvas
     /// <summary>
     /// 編集対象の GameObject を設定します。
     /// </summary>
+    /// <param name="target">シーン上の対象 GameObject。</param>
     public void SetTargetObject(GameObject target)
     {
         if (target != null && (!target.scene.IsValid() || EditorUtility.IsPersistent(target)))
@@ -76,12 +77,51 @@ public class SandHeightmapSceneCanvas
     }
 
     /// <summary>
+    /// 現在の対象オブジェクトにアタッチされている SandHeightmapCanvasHolder を取得します。
+    /// </summary>
+    /// <returns>アタッチされている Holder。未設定または未アタッチの場合は null。</returns>
+    public SandHeightmapCanvasHolder GetHolder()
+    {
+        if (!HasValidTarget)
+        {
+            return null;
+        }
+
+        return m_targetObject.GetComponent<SandHeightmapCanvasHolder>();
+    }
+
+    /// <summary>
+    /// 現在の対象オブジェクトから SandHeightmapCanvasHolder を取得し、無ければ自動アタッチします。
+    /// </summary>
+    /// <returns>取得または追加された Holder。対象が無効な場合は null。</returns>
+    public SandHeightmapCanvasHolder GetOrAddHolder()
+    {
+        if (!HasValidTarget)
+        {
+            return null;
+        }
+
+        SandHeightmapCanvasHolder holder = m_targetObject.GetComponent<SandHeightmapCanvasHolder>();
+        if (holder == null)
+        {
+            holder = Undo.AddComponent<SandHeightmapCanvasHolder>(m_targetObject);
+        }
+
+        return holder;
+    }
+
+    /// <summary>
     /// シーン上に新しい編集用砂山オブジェクトを作成して対象に設定します。
     /// </summary>
+    /// <param name="data">初期形状に反映するハイトマップデータ。</param>
+    /// <param name="areaSizeXZ">サイズ（X幅, Z奥行き）。</param>
+    /// <param name="maxHeight">最大高さ。</param>
+    /// <returns>作成された GameObject。</returns>
     public GameObject CreateSceneTargetObject(SandHeightmapCanvasData data, Vector2 areaSizeXZ, float maxHeight)
     {
         GameObject go = new GameObject("SandHeightmap_Canvas");
         Undo.RegisterCreatedObjectUndo(go, "Create Sand Heightmap Canvas");
+        go.AddComponent<SandHeightmapCanvasHolder>();
 
         Vector3 spawnPos = Vector3.zero;
         if (SceneView.lastActiveSceneView != null)
@@ -101,6 +141,8 @@ public class SandHeightmapSceneCanvas
     /// <summary>
     /// シーンビューのカメラを対象オブジェクトへフォーカスします。
     /// </summary>
+    /// <param name="areaSizeXZ">サイズ（X幅, Z奥行き）。</param>
+    /// <param name="maxHeight">最大高さ。</param>
     public void FocusSceneCameraOnTarget(Vector2 areaSizeXZ, float maxHeight)
     {
         if (!HasValidTarget || SceneView.lastActiveSceneView == null)
@@ -303,7 +345,7 @@ public class SandHeightmapSceneCanvas
     }
 
     /// <summary>
-    /// シーンビュー上に外枠サイズ・対称軸ガイド・表面追従3Dブラシカーソルを描画します。
+    /// シーンビュー上に外枠サイズ・対称軸ガイド・表面追従3Dブラシカーソル（強さリング含む）を描画します。
     /// </summary>
     public void DrawSceneGuides(
         SandHeightmapCanvasData data,
@@ -313,6 +355,7 @@ public class SandHeightmapSceneCanvas
         bool hasHoverHit,
         Vector2 hoverUv,
         float brushRadiusUv,
+        float brushStrength,
         BrushCursorVisualState cursorState)
     {
         if (!HasValidTarget || data == null)
@@ -353,22 +396,28 @@ public class SandHeightmapSceneCanvas
         if (hasHoverHit)
         {
             Color mainColor = GetCursorColor(cursorState);
-            DrawSurfaceBrushRing(tr, data, hoverUv, brushRadiusUv, sizeX, sizeZ, heightScale, mainColor);
+            DrawSurfaceBrushRing(tr, data, hoverUv, brushRadiusUv, sizeX, sizeZ, heightScale, mainColor, 3f);
+
+            if (cursorState == BrushCursorVisualState.CURSOR_RESIZING)
+            {
+                Color innerColor = new Color(1f, 0.55f, 0.15f, 0.9f);
+                DrawSurfaceBrushRing(tr, data, hoverUv, brushRadiusUv * Mathf.Clamp01(brushStrength), sizeX, sizeZ, heightScale, innerColor, 2f);
+            }
 
             Color symColor = new Color(0.3f, 0.9f, 1f, 0.65f);
             if (symmetry == SandHeightmapCanvasData.SandSymmetryMode.SYMMETRY_X ||
                 symmetry == SandHeightmapCanvasData.SandSymmetryMode.SYMMETRY_QUAD)
             {
-                DrawSurfaceBrushRing(tr, data, new Vector2(1f - hoverUv.x, hoverUv.y), brushRadiusUv, sizeX, sizeZ, heightScale, symColor);
+                DrawSurfaceBrushRing(tr, data, new Vector2(1f - hoverUv.x, hoverUv.y), brushRadiusUv, sizeX, sizeZ, heightScale, symColor, 2f);
             }
             if (symmetry == SandHeightmapCanvasData.SandSymmetryMode.SYMMETRY_Z ||
                 symmetry == SandHeightmapCanvasData.SandSymmetryMode.SYMMETRY_QUAD)
             {
-                DrawSurfaceBrushRing(tr, data, new Vector2(hoverUv.x, 1f - hoverUv.y), brushRadiusUv, sizeX, sizeZ, heightScale, symColor);
+                DrawSurfaceBrushRing(tr, data, new Vector2(hoverUv.x, 1f - hoverUv.y), brushRadiusUv, sizeX, sizeZ, heightScale, symColor, 2f);
             }
             if (symmetry == SandHeightmapCanvasData.SandSymmetryMode.SYMMETRY_QUAD)
             {
-                DrawSurfaceBrushRing(tr, data, new Vector2(1f - hoverUv.x, 1f - hoverUv.y), brushRadiusUv, sizeX, sizeZ, heightScale, symColor);
+                DrawSurfaceBrushRing(tr, data, new Vector2(1f - hoverUv.x, 1f - hoverUv.y), brushRadiusUv, sizeX, sizeZ, heightScale, symColor, 2f);
             }
         }
     }
@@ -469,7 +518,8 @@ public class SandHeightmapSceneCanvas
         float sizeX,
         float sizeZ,
         float heightScale,
-        Color color)
+        Color color,
+        float lineWidth)
     {
         for (int i = 0; i <= CURSOR_RING_SEGMENTS; i++)
         {
@@ -485,7 +535,7 @@ public class SandHeightmapSceneCanvas
         }
 
         Handles.color = color;
-        Handles.DrawAAPolyLine(3f, m_cursorPoints);
+        Handles.DrawAAPolyLine(lineWidth, m_cursorPoints);
     }
 
     /// <summary>
