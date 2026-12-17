@@ -1,0 +1,280 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &1258264216761254144
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8562811959073844386}
+  - component: {fileID: 5242218807753996770}
+  - component: {fileID: 8126334278479502974}
+  - component: {fileID: 5944785441022520839}
+  - component: {fileID: 6503898762169840239}
+  - component: {fileID: 6672359419130677640}
+  - component: {fileID: 8567081082219317603}
+  - component: {fileID: 70145777924449512}
+  - component: {fileID: 5334926579724800646}
+  - component: {fileID: 3337321104115458970}
+  - component: {fileID: 4684893935384175090}
+  - component: {fileID: 5066771526397741368}
+  - component: {fileID: 6689056043674541137}
+  - component: {fileID: 6176846489559391009}
+  m_Layer: 7
+  m_Name: BossRootBase
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8562811959073844386
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0.06991339, z: -0, w: -0.9975531}
+  m_LocalPosition: {x: -25, y: 0, z: -29.2}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 1
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 351.982, z: 0}
+--- !u!114 &5242218807753996770
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5b200796ddf72144c8d0f270cf9f62ca, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BossController
+  m_phaseController: {fileID: 0}
+  m_animationController: {fileID: 0}
+  m_motor: {fileID: 0}
+  m_attackHitboxRegistry: {fileID: 0}
+  m_bossNavigation: {fileID: 0}
+  m_currentStatus: 1
+  m_attackDamageController: {fileID: 0}
+--- !u!114 &8126334278479502974
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 426ca3785c1aa60429816d7ff607f8d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::S1BossPhaseTransitionHandler
+  m_s1P1BossLegsController: {fileID: 0}
+  GameFlowController: {fileID: 0}
+  m_endPhase1: 0
+--- !u!114 &5944785441022520839
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ac89aa99baa547944a6deb0c0b7f7216, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BossPhaseController
+  m_phaseEventChannel: {fileID: 11400000, guid: df9d164d5f445284d9a90cfc59a579f9, type: 2}
+  m_initialPhase: 0
+  m_phaseDefinitions:
+  - m_phaseID: 0
+    m_phaseRoot: {fileID: 0}
+    m_objective: {fileID: 0}
+    m_phaseReferences: {fileID: 0}
+    m_parameterProvider: {fileID: 0}
+    m_attackDamageProvider: {fileID: 0}
+  - m_phaseID: 1
+    m_phaseRoot: {fileID: 0}
+    m_objective: {fileID: 0}
+    m_phaseReferences: {fileID: 0}
+    m_parameterProvider: {fileID: 0}
+    m_attackDamageProvider: {fileID: 0}
+  - m_phaseID: 2
+    m_phaseRoot: {fileID: 0}
+    m_objective: {fileID: 0}
+    m_phaseReferences: {fileID: 0}
+    m_parameterProvider: {fileID: 0}
+    m_attackDamageProvider: {fileID: 0}
+  m_bossController: {fileID: 0}
+  m_behaviorController: {fileID: 0}
+  m_animationController: {fileID: 0}
+  m_navigation: {fileID: 0}
+--- !u!114 &6503898762169840239
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 56e3a4cf634639e4fbbb5fa36f6457eb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BossBehaviorController
+  m_phaseBehaviors:
+  - m_phaseID: 0
+    m_behaviorObject: {fileID: 0}
+  - m_phaseID: 1
+    m_behaviorObject: {fileID: 0}
+  - m_phaseID: 2
+    m_behaviorObject: {fileID: 0}
+--- !u!114 &6672359419130677640
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0f5945deca4825945bd726f24834b87e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BossAnimationController
+  m_phaseAnimations:
+  - m_phaseID: 0
+    m_animator: {fileID: 0}
+    m_animationEventReceiver: {fileID: 0}
+  - m_phaseID: 1
+    m_animator: {fileID: 0}
+    m_animationEventReceiver: {fileID: 0}
+  - m_phaseID: 2
+    m_animator: {fileID: 0}
+    m_animationEventReceiver: {fileID: 0}
+--- !u!114 &8567081082219317603
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5c0fdb454fd65fa49868a7b2675cc7e0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BossMotor
+  m_rigidbody: {fileID: 0}
+  m_moveSpeed: 4
+  m_acceleration: 5.3
+--- !u!114 &70145777924449512
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4559e771ad8a89f42829d035232d1690, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AttackHitboxRegistry
+--- !u!114 &5334926579724800646
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3e1e97748cdf3c046bac33d610c1c84d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BossNavigation
+  m_navMeshSurface: {fileID: 0}
+  m_navigationOrigin: {fileID: 0}
+  m_sampleDistance: 5
+  m_insideDirectionSampleDistance: 22.12
+--- !u!54 &3337321104115458970
+Rigidbody:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  serializedVersion: 5
+  m_Mass: 50000
+  m_LinearDamping: 0
+  m_AngularDamping: 0.05
+  m_CenterOfMass: {x: 0, y: 0, z: 0}
+  m_InertiaTensor: {x: 1, y: 1, z: 1}
+  m_InertiaRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ImplicitCom: 0
+  m_ImplicitTensor: 1
+  m_UseGravity: 1
+  m_IsKinematic: 0
+  m_Interpolate: 0
+  m_Constraints: 80
+  m_CollisionDetection: 0
+--- !u!114 &4684893935384175090
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 030329dc0c6be554783ba9cfd5c366f3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::S1BossAttackDamageController
+--- !u!114 &5066771526397741368
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1eae7ca76807a31408078016333bbcbe, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BossStateCoolTimeManager
+--- !u!114 &6689056043674541137
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e78f9ed6bbf388f4aad6207711812960, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BossGameplayControl
+  m_bossController: {fileID: 5242218807753996770}
+--- !u!114 &6176846489559391009
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258264216761254144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5f1144d0ec29d6041a1a32561e4ffa8c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TransformCheckpointParticipant
+  m_participantKey: BossTransform
+  m_target: {fileID: 8562811959073844386}
+  m_captureScale: 0
