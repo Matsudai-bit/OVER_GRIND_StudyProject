@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -12,6 +12,9 @@ public abstract class AttackDamageParameterAsset<THitboxId> : AttackDamageParame
     // 使用する攻撃ごとのダメージ情報
     [SerializeField, Header("攻撃ダメージ")]
     private List<AttackDamageParameter<THitboxId>> m_attackDamageParameters = new();
+
+    /// <summary>登録済み攻撃パラメータを読み取り専用で取得します。</summary>
+    public IReadOnlyList<AttackDamageParameter<THitboxId>> AttackParameters => m_attackDamageParameters;
 
     /// <summary>
     /// 指定した攻撃のダメージ情報を取得します。
@@ -78,3 +81,4 @@ public abstract class AttackDamageParameterAsset<THitboxId> : AttackDamageParame
             out damage);
     }
 }
+

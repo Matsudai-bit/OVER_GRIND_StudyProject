@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 /// <summary>
 /// ボス全体の状態実行を管理します。
@@ -54,6 +54,19 @@ public sealed class BossController : MonoBehaviour, IStateStatusProvider
     /// </summary>
     public StateMachine<BossController> StateMachine => m_stateMachine;
 
+    // フェーズ引き継ぎ時のStateMachine更新停止
+    private bool m_isStateExecutionSuspended;
+
+    /// <summary>State更新が停止されているか取得します。</summary>
+    public bool IsStateExecutionSuspended => m_isStateExecutionSuspended;
+
+    /// <summary>現在Stateを終了させずに更新を停止・再開します。</summary>
+    /// <param name="isSuspended">停止するか。</param>
+    public void SetStateExecutionSuspended(bool isSuspended)
+    {
+        m_isStateExecutionSuspended = isSuspended;
+    }
+
     /// <summary>
     /// フェーズ管理を取得します。
     /// </summary>
@@ -103,7 +116,7 @@ public sealed class BossController : MonoBehaviour, IStateStatusProvider
     /// </summary>
     private void Update()
     {
-        m_stateMachine?.Update(Time.deltaTime);
+        if (!m_isStateExecutionSuspended) m_stateMachine?.Update(Time.deltaTime);
     }
 
     /// <summary>
@@ -111,7 +124,7 @@ public sealed class BossController : MonoBehaviour, IStateStatusProvider
     /// </summary>
     private void FixedUpdate()
     {
-        m_stateMachine?.FixedUpdate();
+        if (!m_isStateExecutionSuspended) m_stateMachine?.FixedUpdate();
     }
 
     /// <summary>
@@ -187,38 +200,58 @@ public sealed class BossController : MonoBehaviour, IStateStatusProvider
     public void EnableAttackHitboxes(
     AttackIdentifier attackIdentifier)
     {
+        // S2などの新規ボスは設定失敗時に判定を有効化しません。
+        // 従来のS1は既存挙動を維持します。
+        if (m_isStateExecutionSuspended) return;
+        if (m_attackDamageController != null && m_attackDamageController.RequiresValidDamageSettings)
+        {
+            TryEnableAttackHitboxes(attackIdentifier);
+            return;
+        }
         m_attackDamageController.ApplyDamageParameters(
             attackIdentifier);
 
         m_attackHitboxRegistry.EnableHitboxes(
             attackIdentifier);
     }
-    /// <summary>
-    /// 現在実行中の行動を中断し、
-    /// ボスをIdle状態へ強制的に変更します。
-    /// </summary>
-    /// <summary>
-    /// 現在実行中の行動を中断し、
-    /// ボスをIdle状態へ強制的に変更します。
-    /// </summary>
+    /// <summary>ダメージ設定が成功した本体Hitboxだけを有効化します。</summary>
+    /// <param name="attackIdentifier">攻撃ID。</param>
+    /// <returns>true：有効化成功。false：設定不足または停止中。</returns>
+    public bool TryEnableAttackHitboxes(AttackIdentifier attackIdentifier)
+    {
+        if (m_isStateExecutionSuspended || attackIdentifier == null ||
+            m_attackDamageController == null || m_attackHitboxRegistry == null ||
+            !m_attackHitboxRegistry.TryGetHitboxGroup(attackIdentifier, out _))
+            return false;
+
+        if (!m_attackDamageController.ApplyDamageParameters(attackIdentifier))
+        {
+            m_attackHitboxRegistry.DisableHitboxes(attackIdentifier);
+            return false;
+        }
+        return m_attackHitboxRegistry.EnableHitboxes(attackIdentifier);
+    }
+
+    /// <summary>現在行動を中断し、ステージ固有の待機処理へ委譲します。</summary>
     public void ForceIdleState()
     {
-        // 移動を即停止
-        m_motor?
-            .StopHorizontalMovement();
+        // フェーズ完了姿勢を保持している間は強制Idleで上書きしません。
+        if (m_isStateExecutionSuspended) return;
 
-        // 攻撃判定を即停止
-        m_attackHitboxRegistry?
-            .DisableAllHitboxes();
+        m_motor?.StopHorizontalMovement();
+        m_attackHitboxRegistry?.DisableAllHitboxes();
+        if (m_stateMachine == null) return;
 
-        if (m_stateMachine == null)
+        var handler = GetComponent<IBossIdleStateHandler>();
+        if (handler != null)
         {
+            handler.ForceIdle(this);
             return;
         }
 
-        // 現在Stateを終了してIdleへ変更
-        m_stateMachine.ChangeState<BossIdleState>(
-            0.0f);
+        // 既存ボス1のPrefabは未変更で動かせるよう従来の処理を維持します。
+        // ボス2のHandler未設定をボス1のIdleで隠さないようにします。
+        if (!S1BossIdleFallback.TryForceIdle(this))
+            Debug.LogError("ステージ専用IBossIdleStateHandlerが設定されていません。", this);
     }
-
 }

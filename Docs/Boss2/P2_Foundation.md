@@ -1,10 +1,10 @@
-﻿# OVER GRIND / Boss2 Phase2 基盤実装 第1段階
+# OVER GRIND / Boss2 Phase2 基盤実装（順番1・2とBossRoot補完）
 
 対象 Unity 6000.3.17f1 / Stage2_Root  
 参照コミット：515d1f5ceaf6581fd9da3b21fbd06a51bb774641（2026-12-16）
 
-今回の実装はP2の基盤とIdle・脚別Recoilの接続までです。
-既存ファイルの上書きは不要です。ボス1の変更はありません。
+P2の基盤・Idle・脚別Recoil、Motion Curve共通ツール、およびBossRootの攻撃・フェーズ接続の補完までを収録しています。
+ボス1のScene/Prefab/Assetを変更せず、既存共通APIの互換性を維持します。
 
 ## 1. 実装済みの範囲
 
@@ -21,15 +21,15 @@
 | 汎用抽選 | ShuffleBag<T>：使い切りまで要素位置の重複なし。射出順、通電順ごとに別インスタンス |
 | チェック | S2P2FoundationCheckEditor：意思決定・優先度比較・一巡抽選のロジックチェック |
 
-未実装：地上方向転換・移動／踏みつけの動作、壁張り付き、太・細ワイヤー、電撃波、ダウンと立ち上がり本体、突進、飛び降り、子蜘蛛射出、攻撃IDのイベント拡張、音・エフェクト接続、Maya→Unity移動カーブのランタイム・ツール（第2段階で追加予定）。P2全体が動作する完成版ではありません。
+未実装：地上方向転換・移動／踏みつけの動作、壁張り付き、太・細ワイヤー、電撃波、ダウンと立ち上がり本体、突進、飛び降り、子蜘蛛射出、攻撃IDのイベント拡張、音・エフェクト接続。P2全体が動作する完成版ではありません。
 
 ## 2. 導入
 
-1. このブランチをチェックアウトし、Unityプロジェクトを開きます。第1段階では既存ソースの上書きは行っていません。
+1. このブランチをチェックアウトし、Unityプロジェクトを開きます。順番1・2とBossRoot補完のコミットが含まれていることを確認してください。
 2. Unityでインポートとコンパイルを確認します。新規スクリプト・フォルダーの.metaは同梱済みです。
 3. BossControllerと既存のBossPhaseController、BossAnimationController、BossMotor、BossNavigation、BossStateCoolTimeManager、AttackHitboxRegistryなどを従来通り構築します。
 4. Phase2Rootの同じGameObjectに S2P2BossReferences、S2P2BossWeakCableObjective、S2P2BossInterruptCoordinator を追加します。
-5. BossPhaseControllerのPHASE_2のPhaseRootにPhase2Rootを、ObjectiveにS2P2BossWeakCableObjectiveを、PhaseReferencesに既存BossPhaseReferencesを設定します。初期フェーズをPHASE_2に設定します。未作成の攻撃設定Providerについて現行基盤が警告を出すことがあります。
+5. BossPhaseControllerのPHASE_2のPhaseRootにPhase2Rootを、ObjectiveにS2P2BossWeakCableObjectiveを、PhaseReferencesに既存BossPhaseReferencesを設定します。初期フェーズをPHASE_2に設定します。攻撃設定は後述のBossRoot補完を参照してください。まだ攻撃素材を配置していない場合はProvider未指定の警告が出ます。
 6. WeakCableSlotsにFL、FR、RL、RRを1回ずつ割り当て、各々に既存BossBreakablePartを1つ設定します。重複登録不可です。
 7. ワイヤーID、壁地点IDは脚IDと独立しています。ステージ側TransformはBossRoot配下に置かないでください。
 8. ProjectウィンドウのCreate > Game > Boss > S2 > P2 から Decision Parameters、State Parameters、Animation Parameters のAssetをそれぞれ作成し、S2P2BossReferencesに設定します。
@@ -98,7 +98,7 @@ P2からP3のカットシーンはここには置いていません。
 - Down中：1〜3本目は進捗のみ集計。4本目で姿勢保持して完了。
 - Down開始前に4本目が切断された場合：最後のRecoilを優先し、そのアニメーションの終了後にObjective完了。
 - PhaseRootを一時的なポーズのために無効化しないでください。現在は一戦闘中のフェーズルートを単一ライフサイクルとして扱っています。
-- 既存BossGameplayControlのForceIdleStateは直接StateMachineを書き換えます。一時停止／カットシーンのようにDownの姿勢保持や所有権を壊す直接変更の完全な対策は次段階課題。P2完了待機中は外部ForceIdleを混在させないでください。
+- BossRootにS2BossPhaseTransitionHandlerを置くことで、強制IdleをP2専用処理へ委譲し、完了待機中にはStateを上書きしません。直接StateMachine変更や外部からTransformを書き換える処理は引き続き避けてください。
 - 弱点の破壊判定はBossBreakablePart.Brokenを使用します。現行のDestroyPart()はBrokenイベントを発生させないため、スクリプトで非表示にするだけではケーブル破壊として集計されません。
 
 ## 6. パラメータ初期値
@@ -146,6 +146,52 @@ Tools > OVER GRIND > Boss2 > P2 > Run Foundation Checks を実行します。
 
 ## 8. 残っている実装と進め方
 
-次の実装順は確定設計の通りです。まず共通MotionCurveランタイム・Maya正規化JSON・Unityプレビュー編集ツールを作り、方向転換と弱点数別の移動アニメーションへ適用する予定です。その後、各攻撃・ワイヤー・波・子蜘蛛発射につなげます。
+次は実装済みの[Motion Curveランタイム・Maya正規化JSON・Unityプレビュー編集ツール](../../Tools/MotionCurves/README.md)を方向転換と弱点数別の移動アニメーションへ適用する予定です。その後、各攻撃・ワイヤー・波・子蜘蛛発射につなげます。
 
-現環境にはUnity、C#コンパイラがないため、ソースは既存APIとの静的照合・ファイル検査のみ実施しています。Editorチェックコードは同梱ですがUnity上での実行は未検証です。既存ランタイムソースの変更、Scene/Prefab/Animator Asset作成は行っていません。
+現環境にはUnity、C#コンパイラがないため、ソースは既存APIとの静的照合・ファイル検査のみ実施しています。Editorチェックコードは同梱ですがUnity上での実行は未検証です。BossRoot補完では共通ランタイムソースを一部変更していますが、Scene/Prefab/Animator Asset作成は行っていません。
+
+
+## 9. BossRoot基盤の補完と攻撃設定
+
+### コンポーネント構成
+
+- BossRoot：既存共通コンポーネントに `S2BossAttackDamageController`、`S2BossPhaseTransitionHandler` を追加する。S1専用DamageController/TransitionHandlerは割り当てない。新規BossRootを組む際には抽象型のRequireComponentがあるため、具体的なS2 DamageControllerを先に追加する。
+- Phase2Root：既存のP2 References、Objective、Coordinatorに加え、`S2P2BossAttackSettings`、`S2BossPhaseAttackSettingsProvider`、`S2P2BossPhaseParameterProvider` を追加する。
+- BossControllerのAttackDamageControllerにはS2の具体型を指定する。Providerの参照も同じBossRootのController/Registryへ接続する。BossPhaseControllerのPHASE_2にS2のProviderを設定する。
+- S2P2BossPhaseParameterProviderは既存P2 Referencesを参照してAssetを登録する。Assetの二重管理は行わない。将来は `owner.PhaseParameters.TryGet<S2P2BossStateParameterAsset>(out var asset)` でも取得可能。既存S1のコンストラクタ・ChargeAttack/SequentialChargeAttackは互換維持。
+- Scene/Prefab/Animator/既存Assetは変更していない。攻撃判定を配置していない段階ではProviderを未割当のまま検証してよい。未設定の警告は正常な攻撃テストが可能になった時点で解消する。
+
+### P2完了時の保持
+
+全弱点破壊後にCoordinatorが最後のRecoil又はDown姿勢引き継ぎを完了してからObjectiveが通知する。
+S2BossPhaseTransitionHandlerはその通知を受け、StateMachineのUpdate/FixedUpdateを止め、対象Behavior GraphのAgentを停止、本体Hitboxを無効化し、Animator速度を0、移動RigidbodyをFreezeAllにする。状態のOnExitやPhaseRootの無効化は行わない。完了したワールド座標/回転はHeldPosition/HeldRotationで取得できる。CompletionHeldイベントは将来のカットシーン用。
+P3への自動遷移、カットシーン、Down State自体は未実装。解除は後続処理が明示的に行うか、PhaseChangedでP2以外になったときに元のAnimator速度・物理制約を復元する（保持前の速度・制約を復元するが、物理の速度は再付与しない。Down Stateが既に別の制約を設定した場合の復元方針はその実装時に接続する）。
+絶対位置を書き換える外部処理やKinematic RigidbodyのMovePosition等までは禁止しないため、引き継ぎ中に外部から姿勢を上書きしないこと。
+
+### 本体攻撃の登録方法
+
+1. Create > Game > Attack > Attack Identifier で攻撃IDを作成する。
+2. Create > Game > Parameters > Boss > S2 Boss Attack Damage Parameter でフェーズ専用Assetを作成する。
+3. Attack Settingsに攻撃種類とIDを割り当てる。ボス2ではTrigger名は任意。AnimatorはState、攻撃開始/終了時刻はAnimation Eventに従う。
+4. ダメージAssetで各AttackIdentifierにHitbox ID・ダメージ量を登録する。
+5. Phase Attack Settings ProviderのHitbox対応に実際のAttackHitboxを登録する（1IDに複数判定可）。Hitboxは専用子GameObjectへ配置し、BossRoot本体やPhaseRootに登録しない。既存AttackHitbox.DisableHitboxは自身のGameObjectを無効化するため。
+6. 攻撃設定に同じAttackIdentifierと使用Hitbox IDを設定する。ボス2ではグループのID集合とダメージ設定のID集合が一致する必要がある。負数・重複・未設定・別BossRootへの参照は拒否する。
+7. 概要タブで対応表・エラーを確認する。ダメージ値はここで仕様確定しない。新規行の初期値0は調整が必要。
+
+本段階の候補ID：FOOT_FL/FR/RL/RR・FANG・BODY。P2の攻撃種類候補：TURN_FOOT_FL/FR/RL/RR、STOMP_FL/FR、CHARGE。攻撃Stateおよび素材の具体的な接続は次工程で確認する。独立する電撃波・子蜘蛛は本体Registryに含めない。
+
+後続の攻撃StateはAnimationEvent受信時に `TryGetAttackIdentifier` でIDを取得し、`BossController.TryEnableAttackHitboxes(id)` で有効化する。終了イベントは既存RegistryのDisableHitboxesに接続する。S2の既存EnableAttackHitboxes呼出も設定失敗時は有効化しない。ボス1は従来の挙動を維持する。AnimationEventのPayload拡張、攻撃State、実物リング判定、子蜘蛛は今回追加しない。
+
+### Editorの操作
+
+- BossAttackSettings：検索、攻撃別カード、ID/Trigger、任意のAnimator Controllerから実際のTrigger候補選択。S1はTrigger必須、S2は任意。
+- BossPhaseAttackSettingsProvider：概要（攻撃・Hitbox・ダメージの照合と検証）、ダメージ設定（共有Assetの直接編集）、Hitbox対応、攻撃設定、参照設定、マニュアル。参照取得は明示ボタンで未設定のみ埋める。
+- AttackDamageParameterAsset：既存Editorを改修し、検索、攻撃・Hitbox別カード、並べ替え（上下矢印）、検証、マニュアルを追加。ダメージは非負整数。削除前確認、SerializedPropertyによるUndo/Prefab Override対応。Play Mode中の設定編集は無効。検証用Controllerや検索は保存しない。
+- 検証は読み取り専用で、実行時ApplyDamageSettings/ClearDamageSettingsをEditorから実行しない。S1ではダメージとグループの不一致を警告とし、既存ランタイム動作を変えない。
+- 全Inspectorは同じEditorUiのテーマ配色を使用。追加の外部ライブラリ不要。
+
+### 動作確認
+
+Tools > OVER GRIND > Boss2 > P2 > Run Root Attack Checks で、型別パラメータ、S1/S2のTrigger契約、正常な攻撃グループ生成、重複/ダメージ欠落の拒否を検証する。既存Asset・Sceneには保存しない。
+実機では別途、S1のPrefabで強制Idleと攻撃判定の動作、P2の4本目破壊時の最終リアクション終了・Down保持・位置/姿勢維持・Graph停止・再度の強制Idle拒否、攻撃設定Inspectorの両テーマ/狭い幅/Undo、Animation Eventでの判定開始・停止を確認する。
+現時点ではUnity実機コンパイルやPlay Modeテストは未実施。

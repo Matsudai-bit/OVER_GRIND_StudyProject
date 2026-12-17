@@ -1,19 +1,19 @@
-using Unity.Behavior;
+ï»¿using Unity.Behavior;
 using UnityEngine;
 
 /// <summary>
-/// ƒ{ƒX‚ÌƒQ[ƒ€ƒvƒŒƒC’†‚Ì‘€ì‰Â”Û‚ğ§Œä‚µ‚Ü‚·B
+/// ãƒœã‚¹ã®ã‚²ãƒ¼ãƒ ãƒ—ãƒ¬ã‚¤ä¸­ã®æ“ä½œå¯å¦ã‚’åˆ¶å¾¡ã—ã¾ã™ã€‚
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class BossGameplayControl
     : MonoBehaviour, IActorControllable
 {
-    // ƒ{ƒX‘S‘Ì§Œä
-    [SerializeField, Header("QÆ")]
+    // ãƒœã‚¹å…¨ä½“åˆ¶å¾¡
+    [SerializeField, Header("å‚ç…§")]
     private BossController m_bossController;
 
     /// <summary>
-    /// Œ»İƒQ[ƒ€ƒvƒŒƒC‘€ì‚ª—LŒø‚©æ“¾‚µ‚Ü‚·B
+    /// ç¾åœ¨ã‚²ãƒ¼ãƒ ãƒ—ãƒ¬ã‚¤æ“ä½œãŒæœ‰åŠ¹ã‹å–å¾—ã—ã¾ã™ã€‚
     /// </summary>
     public bool IsControlEnabled { get; private set; }
 
@@ -23,11 +23,11 @@ public sealed class BossGameplayControl
     }
 
     /// <summary>
-    /// ƒQ[ƒ€ƒvƒŒƒC‘€ì‚Ì—LŒøó‘Ô‚ğİ’è‚µ‚Ü‚·B
+    /// ã‚²ãƒ¼ãƒ ãƒ—ãƒ¬ã‚¤æ“ä½œã®æœ‰åŠ¹çŠ¶æ…‹ã‚’è¨­å®šã—ã¾ã™ã€‚
     /// </summary>
     /// <param name="isEnabled">
-    /// trueF‘€ì‚ğ—LŒø‰»‚µ‚Ü‚·B
-    /// falseF‘€ì‚ğ–³Œø‰»‚µ‚Ü‚·B
+    /// trueï¼šæ“ä½œã‚’æœ‰åŠ¹åŒ–ã—ã¾ã™ã€‚
+    /// falseï¼šæ“ä½œã‚’ç„¡åŠ¹åŒ–ã—ã¾ã™ã€‚
     /// </param>
     public void SetControlEnabled(
         bool isEnabled)
@@ -36,8 +36,8 @@ public sealed class BossGameplayControl
             out BossPhaseController phaseController))
         {
             Debug.LogError(
-                $"{nameof(BossPhaseController)} ‚ğæ“¾‚Å‚«‚È‚¢‚½‚ßA"
-                + "ƒ{ƒX‚Ì‘€ìó‘Ô‚ğ•ÏX‚Å‚«‚Ü‚¹‚ñB",
+                $"{nameof(BossPhaseController)} ã‚’å–å¾—ã§ããªã„ãŸã‚ã€"
+                + "ãƒœã‚¹ã®æ“ä½œçŠ¶æ…‹ã‚’å¤‰æ›´ã§ãã¾ã›ã‚“ã€‚",
                 this);
 
             return;
@@ -59,15 +59,17 @@ public sealed class BossGameplayControl
     }
 
     /// <summary>
-    /// ƒ{ƒX‚ÌƒQ[ƒ€ƒvƒŒƒC‘€ì‚ğ—LŒø‰»‚µ‚Ü‚·B
+    /// ãƒœã‚¹ã®ã‚²ãƒ¼ãƒ ãƒ—ãƒ¬ã‚¤æ“ä½œã‚’æœ‰åŠ¹åŒ–ã—ã¾ã™ã€‚
     /// </summary>
     /// <param name="phaseController">
-    /// Œ»İg—p‚·‚éƒtƒF[ƒYŠÇ—B
+    /// ç¾åœ¨ä½¿ç”¨ã™ã‚‹ãƒ•ã‚§ãƒ¼ã‚ºç®¡ç†ã€‚
     /// </param>
     private void EnableGameplayControl(
         BossPhaseController phaseController)
     {
-        Debug.Log("ƒ{ƒX‚ğ’â~‰ğœ‚µ‚Ü‚·");
+        // å®Œäº†å§¿å‹¢ä¿æŒä¸­ã¯Graphã‚’å†é–‹ã—ã¾ã›ã‚“ï¼ˆé€šå¸¸ã®ãƒœã‚¹1ã«ã¯å½±éŸ¿ã—ã¾ã›ã‚“ï¼‰ã€‚
+        if (m_bossController != null && m_bossController.IsStateExecutionSuspended) return;
+        Debug.Log("ãƒœã‚¹ã‚’åœæ­¢è§£é™¤ã—ã¾ã™");
         if (!phaseController.TryGetCurrentPhaseComponent(
             out BehaviorGraphAgent agent))
         {
@@ -77,7 +79,7 @@ public sealed class BossGameplayControl
         if (agent == null)
         {
             Debug.LogWarning(
-                $"{nameof(BehaviorGraphAgent)} ‚Ìæ“¾Œ‹‰Ê‚ªnull‚Å‚·B",
+                $"{nameof(BehaviorGraphAgent)} ã®å–å¾—çµæœãŒnullã§ã™ã€‚",
                 this);
 
             return;
@@ -87,21 +89,21 @@ public sealed class BossGameplayControl
             true;
     }
     /// <summary>
-    /// ƒ{ƒX‚ÌƒQ[ƒ€ƒvƒŒƒC‘€ì‚ğ–³Œø‰»‚µ‚Ü‚·B
+    /// ãƒœã‚¹ã®ã‚²ãƒ¼ãƒ ãƒ—ãƒ¬ã‚¤æ“ä½œã‚’ç„¡åŠ¹åŒ–ã—ã¾ã™ã€‚
     /// </summary>
     /// <param name="phaseController">
-    /// Œ»İg—p‚·‚éƒtƒF[ƒYŠÇ—B
+    /// ç¾åœ¨ä½¿ç”¨ã™ã‚‹ãƒ•ã‚§ãƒ¼ã‚ºç®¡ç†ã€‚
     /// </param>
     private void DisableGameplayControl(
         BossPhaseController phaseController)
     {
         Debug.Log(
-            "ƒ{ƒX‚ğ’â~‚µ‚Ü‚·");
+            "ãƒœã‚¹ã‚’åœæ­¢ã—ã¾ã™");
 
         /*
-         * æ‚ÉBehaviorGraph‚ğ’â~‚µ‚Ü‚·B
-         * ForceIdleStateŒã‚ÉV‚µ‚¢s“®‚ğ
-         * ‘I‘ğ‚³‚ê‚é‚±‚Æ‚ğ–h‚¬‚Ü‚·B
+         * å…ˆã«BehaviorGraphã‚’åœæ­¢ã—ã¾ã™ã€‚
+         * ForceIdleStateå¾Œã«æ–°ã—ã„è¡Œå‹•ã‚’
+         * é¸æŠã•ã‚Œã‚‹ã“ã¨ã‚’é˜²ãã¾ã™ã€‚
          */
         if (phaseController.TryGetCurrentPhaseComponent(
                 out BehaviorGraphAgent agent) &&
@@ -112,15 +114,15 @@ public sealed class BossGameplayControl
         }
 
         /*
-         * Œ»İÀs’†‚ÌUŒ‚EˆÚ“®State‚ğ’†’f‚µ‚Ä
-         * Idle‚Ö‹­§•ÏX‚µ‚Ü‚·B
+         * ç¾åœ¨å®Ÿè¡Œä¸­ã®æ”»æ’ƒãƒ»ç§»å‹•Stateã‚’ä¸­æ–­ã—ã¦
+         * Idleã¸å¼·åˆ¶å¤‰æ›´ã—ã¾ã™ã€‚
          */
         m_bossController?
             .ForceIdleState();
     }
 
     /// <summary>
-    /// BossControllerQÆ‚ğæ“¾‚µ‚Ü‚·B
+    /// BossControllerå‚ç…§ã‚’å–å¾—ã—ã¾ã™ã€‚
     /// </summary>
     private void ResolveReferences()
     {
@@ -135,14 +137,14 @@ public sealed class BossGameplayControl
     }
 
     /// <summary>
-    /// g—p‚·‚éBossPhaseController‚ğæ“¾‚µ‚Ü‚·B
+    /// ä½¿ç”¨ã™ã‚‹BossPhaseControllerã‚’å–å¾—ã—ã¾ã™ã€‚
     /// </summary>
     /// <param name="phaseController">
-    /// æ“¾‚µ‚½ƒtƒF[ƒYŠÇ—B
+    /// å–å¾—ã—ãŸãƒ•ã‚§ãƒ¼ã‚ºç®¡ç†ã€‚
     /// </param>
     /// <returns>
-    /// trueFæ“¾‚Å‚«‚Ü‚µ‚½B
-    /// falseFæ“¾‚Å‚«‚Ü‚¹‚ñ‚Å‚µ‚½B
+    /// trueï¼šå–å¾—ã§ãã¾ã—ãŸã€‚
+    /// falseï¼šå–å¾—ã§ãã¾ã›ã‚“ã§ã—ãŸã€‚
     /// </returns>
     private bool TryGetPhaseController(
         out BossPhaseController phaseController)
@@ -155,7 +157,7 @@ public sealed class BossGameplayControl
         if (m_bossController == null)
         {
             Debug.LogError(
-                $"{nameof(BossController)} ‚ªİ’è‚³‚ê‚Ä‚¢‚Ü‚¹‚ñB",
+                $"{nameof(BossController)} ãŒè¨­å®šã•ã‚Œã¦ã„ã¾ã›ã‚“ã€‚",
                 this);
 
             return false;
@@ -165,8 +167,8 @@ public sealed class BossGameplayControl
             m_bossController.PhaseController;
 
         /*
-         * BossController‚ÌAwake‚ª‚Ü‚¾Às‚³‚ê‚Ä‚¢‚È‚¢ƒP[ƒX‚Å‚à
-         * RequireComponent‚Å‘¶İ‚·‚éBossPhaseController‚ğ’¼Úæ“¾‚µ‚Ü‚·B
+         * BossControllerã®AwakeãŒã¾ã å®Ÿè¡Œã•ã‚Œã¦ã„ãªã„ã‚±ãƒ¼ã‚¹ã§ã‚‚
+         * RequireComponentã§å­˜åœ¨ã™ã‚‹BossPhaseControllerã‚’ç›´æ¥å–å¾—ã—ã¾ã™ã€‚
          */
         if (phaseController == null)
         {

@@ -1,583 +1,76 @@
-using System.Collections.Generic;
+ï»¿using OverGrind.EditorUI;
 using UnityEditor;
-using UnityEditorInternal;
 using UnityEngine;
+using static BossAttackSettingsEditorUtility;
 
-/// <summary>
-/// UŒ‚ƒ_ƒ[ƒWƒpƒ‰ƒ[ƒ^Asset‚ÌInspector•\¦‚ğŠg’£‚µ‚Ü‚·B
-/// </summary>
+/// <summary>æ”»æ’ƒãƒ»Hitboxåˆ¥ãƒ€ãƒ¡ãƒ¼ã‚¸ã®ç·¨é›†ã¨æ¤œè¨¼ã‚’æä¾›ã—ã¾ã™ã€‚</summary>
 [CustomEditor(typeof(AttackDamageParameterAssetBase), true)]
 public sealed class AttackDamageParameterAssetEditor : Editor
 {
-    // SerializedProperty–¼
-    private const string ATTACK_DAMAGE_PARAMETERS_PROPERTY_NAME = "m_attackDamageParameters";
-    private const string ATTACK_IDENTIFIER_PROPERTY_NAME = "m_attackIdentifier";
-    private const string HITBOX_DAMAGE_PARAMETERS_PROPERTY_NAME = "m_hitboxDamageParameters";
-    private const string HITBOX_ID_PROPERTY_NAME = "m_hitboxId";
-    private const string DAMAGE_PROPERTY_NAME = "m_damage";
+    // ä½œæ¥­ä¸­ã®æ¤œç´¢ãƒ»ãƒ˜ãƒ«ãƒ—
+    private string m_filter = "";
+    private bool m_showManual;
+    private bool m_showValidation;
 
-    // –¢İ’è‚Ì•\¦–¼
-    private const string UNASSIGNED_ATTACK_NAME = "Attack ID –¢İ’è";
-    private const string UNKNOWN_HITBOX_NAME = "HitBox ID";
-
-    // UŒ‚ƒ_ƒ[ƒWƒpƒ‰ƒ[ƒ^
-    private SerializedProperty m_attackDamageParametersProperty;
-
-    // UŒ‚ƒ_ƒ[ƒWˆê——
-    private ReorderableList m_attackDamageParameterList;
-
-    // UŒ‚‚²‚Æ‚ÌHitBoxƒ_ƒ[ƒWˆê——
-    private readonly Dictionary<string, ReorderableList> m_hitboxDamageLists = new();
-
-    private void OnEnable()
-    {
-        m_attackDamageParametersProperty =
-            serializedObject.FindProperty(ATTACK_DAMAGE_PARAMETERS_PROPERTY_NAME);
-
-        if (m_attackDamageParametersProperty == null)
-        {
-            return;
-        }
-
-        CreateAttackDamageParameterList();
-    }
-
-    /// <summary>
-    /// Inspector‚ğ•`‰æ‚µ‚Ü‚·B
-    /// </summary>
+    /// <summary>æ”»æ’ƒã”ã¨ã®ãƒ€ãƒ¡ãƒ¼ã‚¸è¨­å®šã‚’ã‚«ãƒ¼ãƒ‰å½¢å¼ã§æç”»ã—ã¾ã™ã€‚</summary>
     public override void OnInspectorGUI()
     {
         serializedObject.Update();
+        DrawScript(serializedObject);
+        var parameters = serializedObject.FindProperty(PARAMETERS);
+        if (parameters == null) { DrawDefaultInspector(); return; }
 
-        DrawScriptReference();
+        EditorUi.Title("æ”»æ’ƒãƒ€ãƒ¡ãƒ¼ã‚¸è¨­å®š", "æ”»æ’ƒIDã¨Hitbox IDã”ã¨ã«ãƒ€ãƒ¡ãƒ¼ã‚¸ã‚’æŒ‡å®šã—ã¾ã™ã€‚");
+        m_showValidation = EditorGUILayout.Foldout(m_showValidation, $"æ”»æ’ƒ {parameters.arraySize}ä»¶ãƒ»æ¤œè¨¼è©³ç´°", true);
+        BossAttackSettingsEditorValidator.ValidateDamage(parameters).Draw(m_showValidation);
+        m_filter = EditorGUILayout.TextField("æ”»æ’ƒåã‚’æ¤œç´¢", m_filter);
+        if (!string.IsNullOrEmpty(m_filter) && GUILayout.Button("æ¤œç´¢ã‚’è§£é™¤")) m_filter = "";
 
-        EditorGUILayout.Space();
-
-        if (m_attackDamageParameterList != null)
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+            EditorUi.Note("Play Modeä¸­ã¯Assetã®ç·¨é›†ã‚’ç„¡åŠ¹ã«ã—ã¦ã„ã¾ã™ã€‚");
+        using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
         {
-            m_attackDamageParameterList.DoLayoutList();
+            DrawList(parameters, "ï¼‹ æ”»æ’ƒã‚’è¿½åŠ ", EditorUi.Tone.BASIC, GetAttackName,
+                DrawAttack, InitializeAttack, m_filter);
+            DrawPropertiesExcluding(serializedObject, "m_Script", PARAMETERS);
         }
-
         serializedObject.ApplyModifiedProperties();
-    }
 
-    /// <summary>
-    /// ScriptQÆ‚ğ“Ç‚İæ‚èê—p‚Å•\¦‚µ‚Ü‚·B
-    /// </summary>
-    private void DrawScriptReference()
-    {
-        SerializedProperty scriptProperty = serializedObject.FindProperty("m_Script");
-
-        if (scriptProperty == null)
+        m_showManual = EditorGUILayout.Foldout(m_showManual, "ãƒãƒ‹ãƒ¥ã‚¢ãƒ«", true);
+        if (m_showManual)
         {
-            return;
-        }
-
-        using (new EditorGUI.DisabledScope(true))
-        {
-            EditorGUILayout.PropertyField(scriptProperty);
+            EditorUi.ManualSection("ãƒ€ãƒ¡ãƒ¼ã‚¸è¨­å®š", EditorUi.Tone.DETAIL,
+                "AttackIdentifierã‚’æŒ‡å®šã—ã€Hitboxã”ã¨ã®ãƒ€ãƒ¡ãƒ¼ã‚¸ã‚’ç™»éŒ²ã™ã‚‹ã€‚",
+                "æ•°å€¤ã¯0ä»¥ä¸Šã€‚åŒä¸€æ”»æ’ƒå†…ã§Hitbox IDã‚’é‡è¤‡ã•ã›ãªã„ã€‚",
+                "Providerã®æ¦‚è¦ã§Hitboxå¯¾å¿œã¨ãƒ€ãƒ¡ãƒ¼ã‚¸ã‚’ç…§åˆã™ã‚‹ã€‚");
+            EditorUi.ManualSection("æ³¨æ„ç‚¹", EditorUi.Tone.WARNING,
+                "å…±æœ‰Assetã®å€¤ã‚’å¤‰æ›´ã™ã‚‹ã¨å‚ç…§ã™ã‚‹å…¨ãƒ•ã‚§ãƒ¼ã‚ºã«å½±éŸ¿ã™ã‚‹ã€‚",
+                "åˆæœŸå€¤0ã®æ–°è¦è¡Œã¯æ„å›³ã—ãŸãƒ€ãƒ¡ãƒ¼ã‚¸é‡ã¸èª¿æ•´ã™ã‚‹ã€‚");
         }
     }
 
-    /// <summary>
-    /// UŒ‚ƒ_ƒ[ƒWˆê——‚ğ¶¬‚µ‚Ü‚·B
-    /// </summary>
-    private void CreateAttackDamageParameterList()
+    private static void DrawAttack(SerializedProperty attack)
     {
-        m_attackDamageParameterList = new ReorderableList(
-            serializedObject,
-            m_attackDamageParametersProperty,
-            true,
-            true,
-            true,
-            true);
+        using (EditorUi.Card("AttackIdentifier", EditorUi.Tone.REFERENCE))
+            DrawField(attack.FindPropertyRelative(ATTACK_ID), "æ”»æ’ƒID", typeof(AttackIdentifier));
 
-        m_attackDamageParameterList.drawHeaderCallback =
-            rect => EditorGUI.LabelField(rect, "UŒ‚ƒ_ƒ[ƒW");
-
-        m_attackDamageParameterList.drawElementCallback =
-            DrawAttackDamageParameterElement;
-
-        m_attackDamageParameterList.elementHeightCallback =
-            GetAttackDamageParameterElementHeight;
-
-        m_attackDamageParameterList.onAddCallback =
-            list =>
+        DrawList(attack.FindPropertyRelative(DAMAGES), "ï¼‹ Hitboxåˆ¥ãƒ€ãƒ¡ãƒ¼ã‚¸ã‚’è¿½åŠ ", EditorUi.Tone.DETAIL,
+            p => GetEnumName(p.FindPropertyRelative(HITBOX_ID)) + " / " + p.FindPropertyRelative(DAMAGE).intValue + " Damage",
+            p =>
             {
-                ReorderableList.defaultBehaviours.DoAddButton(list);
-
-                if (list.index >= 0 &&
-                    list.index < m_attackDamageParametersProperty.arraySize)
-                {
-                    SerializedProperty elementProperty =
-                        m_attackDamageParametersProperty.GetArrayElementAtIndex(list.index);
-
-                    elementProperty.isExpanded = true;
-                }
-
-                m_hitboxDamageLists.Clear();
-            };
-
-        m_attackDamageParameterList.onRemoveCallback =
-            list =>
+                DrawField(p.FindPropertyRelative(HITBOX_ID), "Hitbox ID");
+                DrawField(p.FindPropertyRelative(DAMAGE), "ãƒ€ãƒ¡ãƒ¼ã‚¸");
+            },
+            p =>
             {
-                ReorderableList.defaultBehaviours.DoRemoveButton(list);
-                m_hitboxDamageLists.Clear();
-            };
-
-        m_attackDamageParameterList.onReorderCallback =
-            _ => m_hitboxDamageLists.Clear();
+                ResetEnum(p, HITBOX_ID);
+                p.FindPropertyRelative(DAMAGE).intValue = 0;
+            });
     }
 
-    /// <summary>
-    /// 1‚Â‚ÌUŒ‚ƒ_ƒ[ƒWƒpƒ‰ƒ[ƒ^‚ğ•`‰æ‚µ‚Ü‚·B
-    /// </summary>
-    /// <param name="rect">•`‰æ—ÌˆæB</param>
-    /// <param name="index">—v‘f”Ô†B</param>
-    /// <param name="isActive">‘I‘ğ’†‚©B</param>
-    /// <param name="isFocused">ƒtƒH[ƒJƒX’†‚©B</param>
-    private void DrawAttackDamageParameterElement(
-        Rect rect,
-        int index,
-        bool isActive,
-        bool isFocused)
+    private static void InitializeAttack(SerializedProperty attack)
     {
-        if (!TryGetAttackElement(index, out SerializedProperty elementProperty))
-        {
-            return;
-        }
-
-        float lineHeight = EditorGUIUtility.singleLineHeight;
-        float spacing = EditorGUIUtility.standardVerticalSpacing;
-
-        rect.y += spacing;
-
-        Rect foldoutRect = new Rect(
-            rect.x,
-            rect.y,
-            rect.width,
-            lineHeight);
-
-        elementProperty.isExpanded = EditorGUI.Foldout(
-            foldoutRect,
-            elementProperty.isExpanded,
-            GetAttackName(elementProperty),
-            true);
-
-        if (!elementProperty.isExpanded)
-        {
-            return;
-        }
-
-        rect.y += lineHeight + spacing;
-
-        SerializedProperty attackIdentifierProperty =
-            elementProperty.FindPropertyRelative(ATTACK_IDENTIFIER_PROPERTY_NAME);
-
-        if (attackIdentifierProperty != null)
-        {
-            Rect attackIdentifierRect = new Rect(
-                rect.x,
-                rect.y,
-                rect.width,
-                lineHeight);
-
-            DrawAttackIdentifierField(
-                attackIdentifierRect,
-                attackIdentifierProperty);
-
-            rect.y += lineHeight + spacing;
-        }
-
-        SerializedProperty hitboxParametersProperty =
-            elementProperty.FindPropertyRelative(HITBOX_DAMAGE_PARAMETERS_PROPERTY_NAME);
-
-        if (hitboxParametersProperty == null)
-        {
-            return;
-        }
-
-        ReorderableList hitboxList =
-            GetOrCreateHitboxDamageList(hitboxParametersProperty);
-
-        Rect hitboxListRect = new Rect(
-            rect.x,
-            rect.y,
-            rect.width,
-            hitboxList.GetHeight());
-
-        hitboxList.DoList(hitboxListRect);
-    }
-
-    /// <summary>
-    /// UŒ‚ID‚ğ•`‰æ‚µ‚Ü‚·B
-    /// HeaderAttribute‚È‚Ç‚ÌDecoratorDrawer‚ğŒo—R‚³‚¹‚¸A
-    /// CustomEditor‘¤‚ÌƒŒƒCƒAƒEƒg‚¾‚¯‚Å•`‰æ‚µ‚Ü‚·B
-    /// </summary>
-    /// <param name="rect">•`‰æ—ÌˆæB</param>
-    /// <param name="property">UŒ‚IDB</param>
-    private void DrawAttackIdentifierField(
-        Rect rect,
-        SerializedProperty property)
-    {
-        EditorGUI.BeginChangeCheck();
-
-        Object newValue = EditorGUI.ObjectField(
-            rect,
-            "Attack ID",
-            property.objectReferenceValue,
-            typeof(AttackIdentifier),
-            false);
-
-        if (EditorGUI.EndChangeCheck())
-        {
-            property.objectReferenceValue = newValue;
-        }
-    }
-
-    /// <summary>
-    /// UŒ‚ƒ_ƒ[ƒWƒpƒ‰ƒ[ƒ^‚Ì•`‰æ‚‚³‚ğæ“¾‚µ‚Ü‚·B
-    /// </summary>
-    /// <param name="index">—v‘f”Ô†B</param>
-    /// <returns>•`‰æ‚‚³B</returns>
-    private float GetAttackDamageParameterElementHeight(int index)
-    {
-        float lineHeight = EditorGUIUtility.singleLineHeight;
-        float spacing = EditorGUIUtility.standardVerticalSpacing;
-
-        if (!TryGetAttackElement(index, out SerializedProperty elementProperty))
-        {
-            return lineHeight + spacing * 2.0f;
-        }
-
-        // Ü‚è‚½‚½‚İs
-        float height = lineHeight + spacing * 2.0f;
-
-        if (!elementProperty.isExpanded)
-        {
-            return height;
-        }
-
-        // Attack IDs
-        height += lineHeight + spacing;
-
-        SerializedProperty hitboxParametersProperty =
-            elementProperty.FindPropertyRelative(HITBOX_DAMAGE_PARAMETERS_PROPERTY_NAME);
-
-        if (hitboxParametersProperty != null)
-        {
-            ReorderableList hitboxList =
-                GetOrCreateHitboxDamageList(hitboxParametersProperty);
-
-            height += hitboxList.GetHeight();
-        }
-
-        return height + spacing;
-    }
-
-    /// <summary>
-    /// HitBoxƒ_ƒ[ƒWˆê——‚ğæ“¾‚µ‚Ü‚·B
-    /// </summary>
-    /// <param name="property">HitBoxƒ_ƒ[ƒWˆê——‚ÌSerializedPropertyB</param>
-    /// <returns>HitBoxƒ_ƒ[ƒWˆê——B</returns>
-    private ReorderableList GetOrCreateHitboxDamageList(SerializedProperty property)
-    {
-        string propertyPath = property.propertyPath;
-
-        if (m_hitboxDamageLists.TryGetValue(
-                propertyPath,
-                out ReorderableList cachedList))
-        {
-            return cachedList;
-        }
-
-        ReorderableList hitboxList = new ReorderableList(
-            serializedObject,
-            property,
-            true,
-            true,
-            true,
-            true);
-
-        hitboxList.drawHeaderCallback =
-            rect => EditorGUI.LabelField(rect, "HitBox•Êƒ_ƒ[ƒW");
-
-        hitboxList.drawElementCallback =
-            (rect, index, isActive, isFocused) =>
-                DrawHitboxDamageParameterElement(
-                    property,
-                    rect,
-                    index,
-                    isActive,
-                    isFocused);
-
-        hitboxList.elementHeightCallback =
-            index => GetHitboxDamageParameterElementHeight(
-                property,
-                index);
-
-        hitboxList.onAddCallback =
-            list =>
-            {
-                ReorderableList.defaultBehaviours.DoAddButton(list);
-
-                if (list.index >= 0 &&
-                    list.index < property.arraySize)
-                {
-                    SerializedProperty elementProperty =
-                        property.GetArrayElementAtIndex(list.index);
-
-                    elementProperty.isExpanded = true;
-                }
-            };
-
-        m_hitboxDamageLists.Add(propertyPath, hitboxList);
-
-        return hitboxList;
-    }
-
-    /// <summary>
-    /// 1‚Â‚ÌHitBoxƒ_ƒ[ƒWƒpƒ‰ƒ[ƒ^‚ğ•`‰æ‚µ‚Ü‚·B
-    /// </summary>
-    /// <param name="listProperty">HitBoxƒ_ƒ[ƒWˆê——B</param>
-    /// <param name="rect">•`‰æ—ÌˆæB</param>
-    /// <param name="index">—v‘f”Ô†B</param>
-    /// <param name="isActive">‘I‘ğ’†‚©B</param>
-    /// <param name="isFocused">ƒtƒH[ƒJƒX’†‚©B</param>
-    private void DrawHitboxDamageParameterElement(
-        SerializedProperty listProperty,
-        Rect rect,
-        int index,
-        bool isActive,
-        bool isFocused)
-    {
-        if (index < 0 ||
-            index >= listProperty.arraySize)
-        {
-            return;
-        }
-
-        SerializedProperty elementProperty =
-            listProperty.GetArrayElementAtIndex(index);
-
-        float lineHeight = EditorGUIUtility.singleLineHeight;
-        float spacing = EditorGUIUtility.standardVerticalSpacing;
-
-        rect.y += spacing;
-
-        Rect foldoutRect = new Rect(
-            rect.x,
-            rect.y,
-            rect.width,
-            lineHeight);
-
-        elementProperty.isExpanded = EditorGUI.Foldout(
-            foldoutRect,
-            elementProperty.isExpanded,
-            GetHitboxName(elementProperty),
-            true);
-
-        if (!elementProperty.isExpanded)
-        {
-            return;
-        }
-
-        rect.y += lineHeight + spacing;
-
-        SerializedProperty hitboxIdProperty =
-            elementProperty.FindPropertyRelative(HITBOX_ID_PROPERTY_NAME);
-
-        if (hitboxIdProperty != null)
-        {
-            Rect hitboxIdRect = new Rect(
-                rect.x,
-                rect.y,
-                rect.width,
-                lineHeight);
-
-            DrawHitboxIdField(
-                hitboxIdRect,
-                hitboxIdProperty);
-
-            rect.y += lineHeight + spacing;
-        }
-
-        SerializedProperty damageProperty =
-            elementProperty.FindPropertyRelative(DAMAGE_PROPERTY_NAME);
-
-        if (damageProperty != null)
-        {
-            Rect damageRect = new Rect(
-                rect.x,
-                rect.y,
-                rect.width,
-                lineHeight);
-
-            DrawDamageField(
-                damageRect,
-                damageProperty);
-        }
-    }
-
-    /// <summary>
-    /// HitBox ID‚ğ•`‰æ‚µ‚Ü‚·B
-    /// HeaderAttribute‚È‚Ç‚ÌDecoratorDrawer‚ğŒo—R‚³‚¹‚¸A
-    /// enum’l‚Ì‚İ‚ğ•`‰æ‚µ‚Ü‚·B
-    /// </summary>
-    /// <param name="rect">•`‰æ—ÌˆæB</param>
-    /// <param name="property">HitBox IDB</param>
-    private void DrawHitboxIdField(
-        Rect rect,
-        SerializedProperty property)
-    {
-        if (property.propertyType != SerializedPropertyType.Enum)
-        {
-            EditorGUI.LabelField(rect, "HitBox ID", UNKNOWN_HITBOX_NAME);
-            return;
-        }
-
-        int selectedIndex = property.enumValueIndex;
-
-        EditorGUI.BeginChangeCheck();
-
-        int newIndex = EditorGUI.Popup(
-            rect,
-            "HitBox ID",
-            selectedIndex,
-            property.enumNames);
-
-        if (EditorGUI.EndChangeCheck())
-        {
-            property.enumValueIndex = newIndex;
-        }
-    }
-
-    /// <summary>
-    /// ƒ_ƒ[ƒW—Ê‚ğ•`‰æ‚µ‚Ü‚·B
-    /// </summary>
-    /// <param name="rect">•`‰æ—ÌˆæB</param>
-    /// <param name="property">ƒ_ƒ[ƒW—ÊB</param>
-    private void DrawDamageField(
-        Rect rect,
-        SerializedProperty property)
-    {
-        EditorGUI.BeginChangeCheck();
-
-        int newDamage = EditorGUI.IntField(
-            rect,
-            "Damage",
-            property.intValue);
-
-        if (EditorGUI.EndChangeCheck())
-        {
-            property.intValue = Mathf.Max(0, newDamage);
-        }
-    }
-
-    /// <summary>
-    /// HitBoxƒ_ƒ[ƒWƒpƒ‰ƒ[ƒ^‚Ì•`‰æ‚‚³‚ğæ“¾‚µ‚Ü‚·B
-    /// </summary>
-    /// <param name="listProperty">HitBoxƒ_ƒ[ƒWˆê——B</param>
-    /// <param name="index">—v‘f”Ô†B</param>
-    /// <returns>•`‰æ‚‚³B</returns>
-    private float GetHitboxDamageParameterElementHeight(
-        SerializedProperty listProperty,
-        int index)
-    {
-        float lineHeight = EditorGUIUtility.singleLineHeight;
-        float spacing = EditorGUIUtility.standardVerticalSpacing;
-
-        if (index < 0 ||
-            index >= listProperty.arraySize)
-        {
-            return lineHeight + spacing * 2.0f;
-        }
-
-        SerializedProperty elementProperty =
-            listProperty.GetArrayElementAtIndex(index);
-
-        // Ü‚è‚½‚½‚İs
-        float height = lineHeight + spacing * 2.0f;
-
-        if (!elementProperty.isExpanded)
-        {
-            return height;
-        }
-
-        // HitBox ID + Damage
-        height += (lineHeight + spacing) * 2.0f;
-
-        return height;
-    }
-
-    /// <summary>
-    /// UŒ‚ID‚Ì•\¦–¼‚ğæ“¾‚µ‚Ü‚·B
-    /// </summary>
-    /// <param name="elementProperty">UŒ‚ƒ_ƒ[ƒWƒpƒ‰ƒ[ƒ^B</param>
-    /// <returns>UŒ‚ID‚Ì•\¦–¼B</returns>
-    private string GetAttackName(SerializedProperty elementProperty)
-    {
-        SerializedProperty attackIdentifierProperty =
-            elementProperty.FindPropertyRelative(ATTACK_IDENTIFIER_PROPERTY_NAME);
-
-        if (attackIdentifierProperty == null ||
-            attackIdentifierProperty.objectReferenceValue == null)
-        {
-            return UNASSIGNED_ATTACK_NAME;
-        }
-
-        return attackIdentifierProperty.objectReferenceValue.name;
-    }
-
-    /// <summary>
-    /// HitBox ID‚Ì•\¦–¼‚ğæ“¾‚µ‚Ü‚·B
-    /// </summary>
-    /// <param name="elementProperty">HitBoxƒ_ƒ[ƒWƒpƒ‰ƒ[ƒ^B</param>
-    /// <returns>HitBox ID‚Ì•\¦–¼B</returns>
-    private string GetHitboxName(SerializedProperty elementProperty)
-    {
-        SerializedProperty hitboxIdProperty =
-            elementProperty.FindPropertyRelative(HITBOX_ID_PROPERTY_NAME);
-
-        if (hitboxIdProperty == null ||
-            hitboxIdProperty.propertyType != SerializedPropertyType.Enum)
-        {
-            return UNKNOWN_HITBOX_NAME;
-        }
-
-        int enumIndex = hitboxIdProperty.enumValueIndex;
-
-        if (enumIndex < 0 ||
-            enumIndex >= hitboxIdProperty.enumNames.Length)
-        {
-            return UNKNOWN_HITBOX_NAME;
-        }
-
-        return hitboxIdProperty.enumNames[enumIndex];
-    }
-
-    /// <summary>
-    /// w’èIndex‚ÌUŒ‚ƒ_ƒ[ƒWƒpƒ‰ƒ[ƒ^‚ğæ“¾‚µ‚Ü‚·B
-    /// </summary>
-    /// <param name="index">—v‘f”Ô†B</param>
-    /// <param name="elementProperty">æ“¾‚µ‚½—v‘fB</param>
-    /// <returns>æ“¾‚Å‚«‚½ê‡‚ÍtrueB</returns>
-    private bool TryGetAttackElement(
-        int index,
-        out SerializedProperty elementProperty)
-    {
-        elementProperty = null;
-
-        if (m_attackDamageParametersProperty == null ||
-            index < 0 ||
-            index >= m_attackDamageParametersProperty.arraySize)
-        {
-            return false;
-        }
-
-        elementProperty =
-            m_attackDamageParametersProperty.GetArrayElementAtIndex(index);
-
-        return elementProperty != null;
+        ResetObject(attack, ATTACK_ID);
+        ResetList(attack, DAMAGES);
     }
 }

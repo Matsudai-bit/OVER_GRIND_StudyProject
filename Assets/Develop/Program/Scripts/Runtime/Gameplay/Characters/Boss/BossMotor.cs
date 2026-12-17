@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 /// <summary>
 /// ボスの物理移動と回転を実行します。
@@ -26,6 +26,9 @@ public sealed class BossMotor : MonoBehaviour
     /// 通常移動の最高速度を取得します。
     /// </summary>
     public float MoveSpeed => m_moveSpeed;
+
+    /// <summary>移動制御に使用するRigidbodyを取得します。</summary>
+    public Rigidbody Body => m_rigidbody != null ? m_rigidbody : GetComponent<Rigidbody>();
 
     /// <summary>
     /// 初期化します。
@@ -102,7 +105,7 @@ public sealed class BossMotor : MonoBehaviour
             m_rigidbody.linearVelocity.y,
             newHorizontalVelocity.z);
 
-        
+
     }
 
     /// <summary>
