@@ -4,8 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// 砂山シミュレーション用のハイトマップテクスチャを、2D キャンバスおよびシーンビュー上の配置オブジェクトへ
-/// 直接ペイントして作成・書き出しできる EditorWindow ツール。
-/// SandHeightmapCanvasHolder を通じて、オブジェクトごとに形状と設定を自動保存・復元します。
+/// 直接ペイントして作成・書き出し・ボクセルオブジェクト変換できる EditorWindow ツール。
 /// </summary>
 public class SandHeightmapCreatorWindow : EditorWindow
 {
@@ -78,6 +77,12 @@ public class SandHeightmapCreatorWindow : EditorWindow
     private Texture2D m_importTexture;                        // 読み込み対象の既存テクスチャ
     private string m_exportFileName = "SandHeightmap";        // 書き出しファイル名
 
+    // ボクセルオブジェクト変換設定
+    private float m_convertVoxelDensity = 6.5f;               // 変換時の1mあたりボクセル分割数
+    private Material m_convertSandMaterial;                   // 変換後オブジェクトへ割り当てる砂山マテリアル
+    private bool m_convertAddSandEffects = true;              // SandEffects コンポーネントも追加するか
+    private bool m_convertHideSourceObject = true;            // 変換後に元の編集用オブジェクトを非表示にするか
+
     // 2D キャンバス入力状態
     private bool m_isPainting2D;                              // 2Dキャンバスでドラッグ描画中か
     private bool m_isAltSmoothing2D;                          // 2DキャンバスでAlt滑らか中か
@@ -149,7 +154,6 @@ public class SandHeightmapCreatorWindow : EditorWindow
         EditorApplication.playModeStateChanged -= HandlePlayModeStateChanged;
         EditorApplication.playModeStateChanged += HandlePlayModeStateChanged;
 
-        // 起動時に Holder 付きオブジェクトが選択されていれば自動で復元する
         if (!m_sceneCanvas.HasValidTarget && Selection.activeGameObject != null)
         {
             SandHeightmapCanvasHolder selectedHolder = Selection.activeGameObject.GetComponent<SandHeightmapCanvasHolder>();
@@ -193,7 +197,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
     }
 
     /// <summary>
-    /// ヒエラルキー上で保持済みオブジェクトを選択した際、自動的にツールへ読み込みます。
+    /// ヒエラルキー上で保持済みオブジェクトを選択した際、自動的に読み込み・メッシュ復元を行います。
     /// </summary>
     private void OnSelectionChange()
     {
@@ -203,8 +207,17 @@ public class SandHeightmapCreatorWindow : EditorWindow
         }
 
         GameObject selected = Selection.activeGameObject;
-        if (selected == null || selected == m_sceneCanvas.TargetObject)
+        if (selected == null)
         {
+            return;
+        }
+
+        if (selected == m_sceneCanvas.TargetObject)
+        {
+            if (m_sceneCanvas.NeedsMeshRestore())
+            {
+                MarkDirty(false);
+            }
             return;
         }
 
@@ -215,7 +228,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
     }
 
     /// <summary>
-    /// プレイモード移行時に現在の編集内容を保存し、ツールギズモを復元します。
+    /// プレイモード移行時に状態を保存し、Edit Mode 復帰時にメッシュを自動復元します。
     /// </summary>
     private void HandlePlayModeStateChanged(PlayModeStateChange state)
     {
@@ -224,6 +237,10 @@ public class SandHeightmapCreatorWindow : EditorWindow
             SaveStateToTargetHolder();
             Tools.hidden = false;
             m_isHoldingGlobalSmooth = false;
+        }
+        else if (state == PlayModeStateChange.EnteredEditMode)
+        {
+            MarkDirty(false);
         }
     }
 
@@ -290,7 +307,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
 
         HandleKeyboardShortcuts(Event.current);
 
-        if (m_isVisualDirty)
+        if (m_isVisualDirty || (m_sceneCanvas != null && m_sceneCanvas.NeedsMeshRestore()))
         {
             RefreshVisuals();
         }
@@ -316,10 +333,13 @@ public class SandHeightmapCreatorWindow : EditorWindow
 
         if (m_sceneCanvas.TargetObject == nextTarget)
         {
+            if (m_sceneCanvas.NeedsMeshRestore())
+            {
+                MarkDirty(false);
+            }
             return;
         }
 
-        // 切り替え前のオブジェクトへ最新状態を保存
         SaveStateToTargetHolder();
 
         m_sceneCanvas.SetTargetObject(nextTarget);
@@ -428,10 +448,16 @@ public class SandHeightmapCreatorWindow : EditorWindow
     /// </summary>
     private void OnSceneGUI(SceneView sceneView)
     {
-        if (m_canvasData == null || m_sceneCanvas == null || !m_sceneCanvas.HasValidTarget)
+        if (m_canvasData == null || m_sceneCanvas == null || !m_sceneCanvas.HasValidTarget || !m_sceneCanvas.TargetObject.activeInHierarchy)
         {
             Tools.hidden = false;
             return;
+        }
+
+        // 非表示からの再表示直後などでメッシュが欠損していれば即座に復元する
+        if (!Application.isPlaying && m_sceneCanvas.NeedsMeshRestore())
+        {
+            RefreshVisuals();
         }
 
         Event evt = Event.current;
@@ -804,7 +830,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
     }
 
     /// <summary>
-    /// 右ペインのシーンオブジェクト設定・ブラシ設定・加工・書き出しパネルを描画します。
+    /// 右ペインのシーンオブジェクト設定・ブラシ設定・加工・書き出し・ボクセル変換パネルを描画します。
     /// </summary>
     private void DrawRightInspectorPane()
     {
@@ -815,6 +841,7 @@ public class SandHeightmapCreatorWindow : EditorWindow
         DrawBrushSettingsSection();
         DrawPresetAndFilterSection();
         DrawImportExportSection();
+        DrawVoxelConvertSection();
 
         EditorGUILayout.EndScrollView();
         EditorGUILayout.EndVertical();
@@ -872,6 +899,20 @@ public class SandHeightmapCreatorWindow : EditorWindow
         if (!m_sceneCanvas.HasValidTarget)
         {
             EditorGUILayout.HelpBox("「シーンに新規作成」を押すか、シーン上の GameObject を割り当てると設定と形状がそのオブジェクトに保存されます。", MessageType.Info);
+        }
+        else if (!m_sceneCanvas.TargetObject.activeInHierarchy)
+        {
+            EditorGUILayout.HelpBox("対象オブジェクトが現在非表示になっています。", MessageType.Info);
+            if (GUILayout.Button("再表示して再編集する", GUILayout.Height(24f)))
+            {
+                GameObject target = m_sceneCanvas.TargetObject;
+                Undo.RecordObject(target, "Show Sand Heightmap Canvas");
+                target.SetActive(true);
+                Selection.activeGameObject = target;
+                SetSceneMode(SceneInteractionMode.MODE_PAINT);
+                MarkDirty(false);
+                m_sceneCanvas.FocusSceneCameraOnTarget(m_areaSizeXZ, m_maxHeight);
+            }
         }
         else if (Application.isPlaying)
         {
@@ -1129,13 +1170,80 @@ public class SandHeightmapCreatorWindow : EditorWindow
             SaveStateToTargetHolder();
         }
 
-        if (GUILayout.Button("ハイトマップを PNG 書き出し", GUILayout.Height(30f)))
+        if (GUILayout.Button("ハイトマップを PNG 書き出し", GUILayout.Height(28f)))
         {
             SaveStateToTargetHolder();
             SandHeightmapExporter.ExportHeightmapPng(m_canvasData, m_exportFileName);
         }
 
         EditorGUILayout.EndVertical();
+    }
+
+    /// <summary>
+    /// 作成した形状・サイズからボクセル砂山オブジェクトへ変換するセクションを描画します。
+    /// </summary>
+    private void DrawVoxelConvertSection()
+    {
+        EditorGUILayout.Space(6f);
+        EditorGUILayout.LabelField("ボクセル砂山オブジェクトへ変換", EditorStyles.boldLabel);
+        EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+
+        bool canConvert = SandHeightmapVoxelConverter.IsVoxelComponentAvailable();
+        if (!canConvert)
+        {
+            EditorGUILayout.HelpBox("プロジェクト内に MarchingCubesMountain が見つからないため変換できません。", MessageType.Warning);
+        }
+
+        m_convertVoxelDensity = EditorGUILayout.Slider("ボクセル密度 (分割/m)", m_convertVoxelDensity, 1f, 20f);
+        m_convertSandMaterial = (Material)EditorGUILayout.ObjectField("砂山マテリアル (任意)", m_convertSandMaterial, typeof(Material), false);
+        m_convertAddSandEffects = EditorGUILayout.Toggle("SandEffects も追加", m_convertAddSandEffects);
+        m_convertHideSourceObject = EditorGUILayout.Toggle("変換後に元オブジェクトを非表示", m_convertHideSourceObject);
+
+        EditorGUILayout.Space(4f);
+        using (new EditorGUI.DisabledScope(!canConvert))
+        {
+            if (GUILayout.Button("ハイト画像を保存してボクセルオブジェクトへ変換", GUILayout.Height(32f)))
+            {
+                ExecuteConvertToVoxelObject();
+            }
+        }
+
+        EditorGUILayout.EndVertical();
+        EditorGUILayout.Space(8f);
+    }
+
+    /// <summary>
+    /// 現在の編集状態を保存し、PNG 書き出し先を選択した上でボクセル砂山オブジェクトを生成します。
+    /// </summary>
+    private void ExecuteConvertToVoxelObject()
+    {
+        SaveStateToTargetHolder();
+
+        var options = new SandHeightmapVoxelConverter.VoxelConvertOptions
+        {
+            m_areaSizeXZ = m_areaSizeXZ,
+            m_maxHeight = m_maxHeight,
+            m_voxelDensity = m_convertVoxelDensity,
+            m_reposeAngle = m_reposeAngle,
+            m_sandMaterial = m_convertSandMaterial,
+            m_addSandEffects = m_convertAddSandEffects,
+            m_hideSourceObject = m_convertHideSourceObject,
+            m_exportFileName = m_exportFileName
+        };
+
+        GameObject sourceObj = m_sceneCanvas != null && m_sceneCanvas.HasValidTarget
+            ? m_sceneCanvas.TargetObject
+            : null;
+
+        GameObject createdVoxel = SandHeightmapVoxelConverter.ConvertToVoxelObject(m_canvasData, sourceObj, options);
+        if (createdVoxel != null)
+        {
+            Tools.hidden = false;
+            m_isPaintingScene = false;
+            m_isResizingBrushScene = false;
+            Repaint();
+            SceneView.RepaintAll();
+        }
     }
 
     // ---- 2D キャンバス入力・ガイド描画 ----

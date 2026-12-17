@@ -52,7 +52,6 @@ public class SandHeightmapSceneCanvas
     /// <summary>
     /// 編集対象の GameObject を設定します。
     /// </summary>
-    /// <param name="target">シーン上の対象 GameObject。</param>
     public void SetTargetObject(GameObject target)
     {
         if (target != null && (!target.scene.IsValid() || EditorUtility.IsPersistent(target)))
@@ -77,9 +76,31 @@ public class SandHeightmapSceneCanvas
     }
 
     /// <summary>
+    /// 対象オブジェクトが表示中でありながら、メッシュが欠損・空になっているかを確認します。
+    /// </summary>
+    /// <returns>
+    /// true：メッシュの再構築（復元）が必要です。
+    /// false：メッシュは正常に表示されているか、対象が非表示・未設定です。
+    /// </returns>
+    public bool NeedsMeshRestore()
+    {
+        if (!HasValidTarget || !m_targetObject.activeInHierarchy)
+        {
+            return false;
+        }
+
+        MeshFilter mf = m_targetObject.GetComponent<MeshFilter>();
+        if (mf == null || mf.sharedMesh == null)
+        {
+            return true;
+        }
+
+        return mf.sharedMesh.vertexCount == 0 || mf.sharedMesh.GetIndexCount(0) == 0;
+    }
+
+    /// <summary>
     /// 現在の対象オブジェクトにアタッチされている SandHeightmapCanvasHolder を取得します。
     /// </summary>
-    /// <returns>アタッチされている Holder。未設定または未アタッチの場合は null。</returns>
     public SandHeightmapCanvasHolder GetHolder()
     {
         if (!HasValidTarget)
@@ -93,7 +114,6 @@ public class SandHeightmapSceneCanvas
     /// <summary>
     /// 現在の対象オブジェクトから SandHeightmapCanvasHolder を取得し、無ければ自動アタッチします。
     /// </summary>
-    /// <returns>取得または追加された Holder。対象が無効な場合は null。</returns>
     public SandHeightmapCanvasHolder GetOrAddHolder()
     {
         if (!HasValidTarget)
@@ -113,10 +133,6 @@ public class SandHeightmapSceneCanvas
     /// <summary>
     /// シーン上に新しい編集用砂山オブジェクトを作成して対象に設定します。
     /// </summary>
-    /// <param name="data">初期形状に反映するハイトマップデータ。</param>
-    /// <param name="areaSizeXZ">サイズ（X幅, Z奥行き）。</param>
-    /// <param name="maxHeight">最大高さ。</param>
-    /// <returns>作成された GameObject。</returns>
     public GameObject CreateSceneTargetObject(SandHeightmapCanvasData data, Vector2 areaSizeXZ, float maxHeight)
     {
         GameObject go = new GameObject("SandHeightmap_Canvas");
@@ -141,8 +157,6 @@ public class SandHeightmapSceneCanvas
     /// <summary>
     /// シーンビューのカメラを対象オブジェクトへフォーカスします。
     /// </summary>
-    /// <param name="areaSizeXZ">サイズ（X幅, Z奥行き）。</param>
-    /// <param name="maxHeight">最大高さ。</param>
     public void FocusSceneCameraOnTarget(Vector2 areaSizeXZ, float maxHeight)
     {
         if (!HasValidTarget || SceneView.lastActiveSceneView == null)
@@ -158,6 +172,7 @@ public class SandHeightmapSceneCanvas
 
     /// <summary>
     /// ハイトマップデータから対象オブジェクトのメッシュをリアルタイム更新します。
+    /// メッシュが破棄されていた場合も自動的にトポロジーごと再構築して復元します。
     /// </summary>
     public void UpdateMesh(SandHeightmapCanvasData data, Vector2 areaSizeXZ, float maxHeight)
     {
@@ -169,13 +184,19 @@ public class SandHeightmapSceneCanvas
         EnsureTargetComponents();
 
         int res = Mathf.Min(data.Resolution, MAX_MESH_RESOLUTION);
-        bool rebuildTopology = (res != m_currentMeshRes || m_vertices == null);
+        int expectedVertexCount = res * res;
+
+        // メッシュが新規作成・破棄後・空の場合も確実にトポロジー（三角形とUV）を再構築する
+        bool rebuildTopology = (res != m_currentMeshRes
+                             || m_vertices == null
+                             || m_managedMesh.vertexCount != expectedVertexCount
+                             || m_managedMesh.GetIndexCount(0) == 0);
 
         if (rebuildTopology)
         {
             m_currentMeshRes = res;
-            m_vertices = new Vector3[res * res];
-            m_uvs = new Vector2[res * res];
+            m_vertices = new Vector3[expectedVertexCount];
+            m_uvs = new Vector2[expectedVertexCount];
             m_triangles = new int[(res - 1) * (res - 1) * 6];
 
             int t = 0;
@@ -345,7 +366,7 @@ public class SandHeightmapSceneCanvas
     }
 
     /// <summary>
-    /// シーンビュー上に外枠サイズ・対称軸ガイド・表面追従3Dブラシカーソル（強さリング含む）を描画します。
+    /// シーンビュー上に外枠サイズ・対称軸ガイド・表面追従3Dブラシカーソルを描画します。
     /// </summary>
     public void DrawSceneGuides(
         SandHeightmapCanvasData data,
@@ -482,6 +503,12 @@ public class SandHeightmapSceneCanvas
             mr = m_targetObject.AddComponent<MeshRenderer>();
         }
 
+        // 既に外部（Holderの自動復元など）で有効な管理メッシュが付いていれば引き継ぐ
+        if (m_managedMesh == null && mf.sharedMesh != null && mf.sharedMesh.name == MANAGED_MESH_NAME)
+        {
+            m_managedMesh = mf.sharedMesh;
+        }
+
         if (m_managedMesh == null)
         {
             m_managedMesh = new Mesh
@@ -490,6 +517,7 @@ public class SandHeightmapSceneCanvas
                 hideFlags = HideFlags.DontSave,
                 indexFormat = IndexFormat.UInt32
             };
+            m_currentMeshRes = 0;
         }
 
         if (mf.sharedMesh != m_managedMesh)
