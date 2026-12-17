@@ -6,8 +6,11 @@ using Action = Unity.Behavior.Action;
 
 /// <summary>IdleStateを予約し、実際に開始した個体の完了結果まで待機するGraphノードです。</summary>
 [Serializable, GeneratePropertyBag]
-[NodeDescription(name = "Run S2P2 Boss Idle", story = "Run Stage2 Phase2 idle on [ControllerObject]",
-    category = "Action", id = "e6deb00d09ca4b3aa18ee396e459fb1a")]
+[NodeDescription(
+    name: "Run S2P2 Boss Idle",
+    story: "Run Stage2 Phase2 idle on [ControllerObject]",
+    category: "Action",
+    id: "e6deb00d09ca4b3aa18ee396e459fb1a")]
 public partial class RunS2P2BossIdleAction : Action
 {
     // 対象Boss。Unity Behavior生成ノードの規約に合わせ公開フィールドを使用。
