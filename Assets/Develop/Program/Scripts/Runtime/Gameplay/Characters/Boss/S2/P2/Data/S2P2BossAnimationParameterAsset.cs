@@ -12,8 +12,11 @@ public sealed class S2P2BossAnimationParameterAsset : ScriptableObject
     [Header("脚別のけ反り（Animator Stateフルパス）")]
     // 各脚の専用モーション
     [SerializeField] private string m_recoilFL = "Base Layer.S2P2_Recoil_FL";
+    // 右前脚破壊時ののけ反り設定。
     [SerializeField] private string m_recoilFR = "Base Layer.S2P2_Recoil_FR";
+    // 左後脚破壊時ののけ反り設定。
     [SerializeField] private string m_recoilRL = "Base Layer.S2P2_Recoil_RL";
+    // 右後脚破壊時ののけ反り設定。
     [SerializeField] private string m_recoilRR = "Base Layer.S2P2_Recoil_RR";
 
     /// <summary>レイヤー番号。</summary>

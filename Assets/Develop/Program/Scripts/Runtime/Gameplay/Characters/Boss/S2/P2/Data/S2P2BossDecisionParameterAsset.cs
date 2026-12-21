@@ -19,9 +19,13 @@ public sealed class S2P2BossDecisionParameterAsset : ScriptableObject
     [Header("クールタイム（秒・調整値）")]
     // 各行動のクールタイム。未確定の数値は0を初期値にする
     [SerializeField, Min(0f)] private float m_stompCoolTime;
+    // 壁張り付き行動のクールタイム。
     [SerializeField, Min(0f)] private float m_wallAttachCoolTime;
+    // 子蜘蛛射出のクールタイム。
     [SerializeField, Min(0f)] private float m_spiderCoolTime;
+    // ワイヤー電撃波のクールタイム。
     [SerializeField, Min(0f)] private float m_wireShockwaveCoolTime;
+    // チャージ行動のクールタイム。
     [SerializeField, Min(0f)] private float m_chargeCoolTime;
 
     /// <summary>初回踏みつけ選択確率。</summary>

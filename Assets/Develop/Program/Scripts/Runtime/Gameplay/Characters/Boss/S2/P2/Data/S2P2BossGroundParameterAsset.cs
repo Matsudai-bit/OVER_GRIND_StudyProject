@@ -4,54 +4,89 @@
 [CreateAssetMenu(fileName = "S2P2BossGroundParameters", menuName = "Game/Boss/S2/P2/Ground Parameters")]
 public sealed class S2P2BossGroundParameterAsset : ScriptableObject
 {
+    // 区間番号を設定するAnimator Intパラメータ名。
     [Header("Animator共通")]
     [SerializeField] private string m_phaseParameter = "ActionPhase";
+    // 区間終了の待機上限秒数。
     [SerializeField, Min(0.1f), Tooltip("異常時のみ使用する1区間の安全上限（秒）")]
     private float m_segmentWatchdog = 30f;
+    // 左旋回の開始区間。
     [Header("方向転換")]
     [SerializeField] private S2P2GroundMotionSegment m_turnLeftStart = new();
+    // 左旋回の反復区間。
     [SerializeField] private S2P2GroundMotionSegment m_turnLeftLoop = new();
+    // 右旋回の開始区間。
     [SerializeField] private S2P2GroundMotionSegment m_turnRightStart = new();
+    // 右旋回の反復区間。
     [SerializeField] private S2P2GroundMotionSegment m_turnRightLoop = new();
+    // 最大旋回反復回数。
     [SerializeField, Min(1)] private int m_maxTurnLoops = 12;
+    // 基準旋回角度からの最大縮小率。
     [SerializeField, Range(0f, 1f), Tooltip("基本回転角から端数補正で縮小できる最大割合")]
     private float m_maxTurnReduction = 0.5f;
+    // 弱点0本破壊時の接近モーション。
     [Header("弱点破壊数別の移動")]
     [SerializeField] private S2P2GroundMotionSet m_approach0 = new();
+    // 弱点1本破壊時の接近モーション。
     [SerializeField] private S2P2GroundMotionSet m_approach1 = new();
+    // 弱点2本破壊時の接近モーション。
     [SerializeField] private S2P2GroundMotionSet m_approach2 = new();
+    // 弱点3本破壊時の接近モーション。
     [SerializeField] private S2P2GroundMotionSet m_approach3 = new();
+    // 踏みつけ可能な水平距離。
     [SerializeField, Min(0.1f), Tooltip("RootとPlayerの水平距離（m）")]
     private float m_stompRange = 10f;
+    // 最大接近反復回数。
     [SerializeField, Min(1)] private int m_maxApproachLoops = 20;
+    // 左前脚の踏みつけモーション。
     [Header("踏みつけ")]
     [SerializeField] private S2P2GroundMotionSet m_stompFL = new();
+    // 右前脚の踏みつけモーション。
     [SerializeField] private S2P2GroundMotionSet m_stompFR = new();
+    // モーション開始前の安全検証分割数。
     [Header("NavMesh・物理")]
     [SerializeField, Range(4, 64)] private int m_preflightSamples = 16;
+    // 区間終端の位置許容誤差。
     [SerializeField, Min(0.001f)] private float m_positionTolerance = 0.05f;
+    // 区間終端の回転許容誤差。
     [SerializeField, Min(0.001f)] private float m_rotationTolerance = 0.5f;
 
+    /// <summary>Animatorで区間番号を管理する整数パラメータ名。</summary>
     public string PhaseParameter => m_phaseParameter;
+    /// <summary>区間の終了を待つ上限秒数。</summary>
     public float SegmentWatchdog => m_segmentWatchdog;
+    /// <summary>旋回の最大反復回数。</summary>
     public int MaxTurnLoops => m_maxTurnLoops;
+    /// <summary>基準旋回角度からの最大縮小率。</summary>
     public float MaxTurnReduction => m_maxTurnReduction;
+    /// <summary>踏みつけ可能な水平距離。</summary>
     public float StompRange => m_stompRange;
+    /// <summary>接近の最大反復回数。</summary>
     public int MaxApproachLoops => m_maxApproachLoops;
+    /// <summary>カーブの事前安全検証に使用する分割数。</summary>
     public int PreflightSamples => m_preflightSamples;
+    /// <summary>終端姿勢の位置許容誤差。</summary>
     public float PositionTolerance => m_positionTolerance;
+    /// <summary>終端姿勢の回転許容誤差（度）。</summary>
     public float RotationTolerance => m_rotationTolerance;
 
     /// <summary>旋回方向・区間に対応する設定を返します。</summary>
+    /// <param name="right">true：右旋回。false：左旋回。</param>
+    /// <param name="start">true：開始区間。false：反復区間。</param>
+    /// <returns>左右方向と区間に対応する旋回モーション設定。</returns>
     public S2P2GroundMotionSegment GetTurn(bool right, bool start) => right
         ? (start ? m_turnRightStart : m_turnRightLoop) : (start ? m_turnLeftStart : m_turnLeftLoop);
 
     /// <summary>弱点の破壊本数に対応する専用クリップを返します。</summary>
+    /// <param name="brokenCount">破壊済みの弱点ケーブル本数。</param>
+    /// <returns>破壊本数0〜3に対応する接近モーションセット。範囲外はnull。</returns>
     public S2P2GroundMotionSet GetApproach(int brokenCount) => brokenCount switch
     {
         0 => m_approach0, 1 => m_approach1, 2 => m_approach2, 3 => m_approach3, _ => null
     };
 
     /// <summary>前脚に対応する踏みつけ設定を返します。</summary>
+    /// <param name="leg">使用する前脚の識別子。</param>
+    /// <returns>指定前脚の踏みつけモーションセット。</returns>
     public S2P2GroundMotionSet GetStomp(S2P2WeakCableId leg) => leg == S2P2WeakCableId.FL ? m_stompFL : m_stompFR;
 }

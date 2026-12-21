@@ -16,11 +16,16 @@ public partial class SelectS2P2BossGroundAction : Action
     [SerializeReference] public BlackboardVariable<bool> ShouldStomp;
     [SerializeReference] public BlackboardVariable<bool> ShouldAttach;
 
+    /// <summary>地上行動を選択し踏みつけと壁張り付きの分岐フラグを出力します。</summary>
+    /// <returns>分岐フラグを出力できた場合はSuccess、参照や設定不備はFailure。</returns>
     protected override Status OnStart()
     {
+        // 出力先のBlackboardを検証し、前回選択の結果を初期化します。
         if (ShouldStomp == null || ShouldAttach == null) return Status.Failure;
         ShouldStomp.Value = false;
         ShouldAttach.Value = false;
+
+        // 現フェーズの意思決定設定と攻撃クールタイム管理を取得します。
         var owner = ControllerObject?.Value;
         if (owner == null || owner.PhaseController == null ||
             !owner.PhaseController.TryGetCurrentPhaseComponent<S2P2BossGroundReferences>(out var ground) ||
@@ -31,6 +36,8 @@ public partial class SelectS2P2BossGroundAction : Action
 
         // 割り込み中・波の残留中は新たな地上攻撃を選びません。
         if (!coordinator.IsAvailable || coordinator.IsCompletionPending || ground.HasActiveWave) return Status.Success;
+
+        // 準備できている候補と乱数から行動を選択し、分岐条件をBlackboardへ反映します。
         var action = S2P2BossDecision.SelectGround(refs.DecisionParameters, ground.LastGroundAction,
             manager.IsReady<S2P2BossStompState>(), WallAvailable?.Value ?? false, UnityEngine.Random.value);
         ShouldStomp.Value = action == S2P2BossActionId.STOMP;

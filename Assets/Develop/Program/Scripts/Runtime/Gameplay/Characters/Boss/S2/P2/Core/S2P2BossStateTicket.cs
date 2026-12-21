@@ -24,6 +24,10 @@ public sealed class S2P2BossStateTicket
     public bool IsFinished => m_status == S2P2BossRequestStatus.SUCCEEDED ||
         m_status == S2P2BossRequestStatus.FAILED || m_status == S2P2BossRequestStatus.CANCELLED;
 
+    /// <summary>状態変更要求の型、優先度、実行処理を保持し待機状態にします。</summary>
+    /// <param name="stateType">起動を要求するStateの型。</param>
+    /// <param name="priority">State変更要求の優先度。</param>
+    /// <param name="dispatch">State要求を実際に送信する処理。</param>
     internal S2P2BossStateTicket(Type stateType, S2P2BossRequestPriority priority, Action dispatch)
     {
         m_stateType = stateType;
@@ -33,6 +37,7 @@ public sealed class S2P2BossStateTicket
     }
 
     /// <summary>StateMachineに変更を予約します。</summary>
+    /// <param name="previousState">要求送信前に実行していたStateインスタンス。</param>
     internal void Dispatch(StateBase<BossController> previousState)
     {
         if (m_status != S2P2BossRequestStatus.QUEUED) return;
@@ -42,10 +47,13 @@ public sealed class S2P2BossStateTicket
     }
 
     /// <summary>実際に開始した新Stateを特定し、実行結果を監視します。</summary>
+    /// <param name="current">現在実行されているStateインスタンス。</param>
+    /// <param name="executionStatus">現在Stateの実行結果。</param>
     internal void Observe(StateBase<BossController> current, StateExecutionStatus executionStatus)
     {
         if (IsFinished) return;
 
+        // 要求したStateが実際に開始されたかを旧Stateとの同一性を含めて判断します。
         if (m_status == S2P2BossRequestStatus.DISPATCHED)
         {
             if (current == null || ReferenceEquals(current, m_previousState) ||
@@ -59,12 +67,15 @@ public sealed class S2P2BossStateTicket
             m_status = S2P2BossRequestStatus.RUNNING;
         }
 
+        // 開始したStateが割り込みで失われた場合はキャンセル扱いにします。
         if (m_status != S2P2BossRequestStatus.RUNNING) return;
         if (!ReferenceEquals(m_startedState, current))
         {
             m_status = S2P2BossRequestStatus.CANCELLED;
             return;
         }
+
+        // Stateの最終結果をチケットへ反映します。
         if (executionStatus == StateExecutionStatus.SUCCEEDED)
             m_status = S2P2BossRequestStatus.SUCCEEDED;
         else if (executionStatus == StateExecutionStatus.FAILED)
@@ -72,8 +83,12 @@ public sealed class S2P2BossStateTicket
     }
 
     /// <summary>対象Stateが実際に開始されており、まだ実行中かを確認します。</summary>
+    /// <param name="current">現在実行されているStateインスタンス。</param>
+    /// <param name="executionStatus">現在Stateの実行結果。</param>
+    /// <returns>true：チケットのStateが現在も実行中です。false：実行していません。</returns>
     internal bool IsExecuting(StateBase<BossController> current, StateExecutionStatus executionStatus)
     {
+        // 必要な参照と処理条件を確認します。
         if (IsFinished || executionStatus != StateExecutionStatus.RUNNING || current == null)
             return false;
         if (m_status == S2P2BossRequestStatus.DISPATCHED)

@@ -9,9 +9,11 @@ public sealed class S2P2BossRecoilState : BossActionStateBase<S2P2BossRecoilStat
     private Animator m_animator;
     // 現在のレイヤー・状態
     private int m_layerIndex;
+    // のけ反りStateのフルパスハッシュ。
     private int m_stateHash;
     // 設定不備検出用タイマー
     private float m_elapsed;
+    // のけ反りの監視時間。
     private float m_watchdog;
     // 再生を指示したフレーム（旧StateInfoの誤読を防止）
     private int m_startFrame;
@@ -27,6 +29,7 @@ public sealed class S2P2BossRecoilState : BossActionStateBase<S2P2BossRecoilStat
     /// <returns>true：開始成功。false：必須設定不足。</returns>
     protected override bool TryStartAction()
     {
+        // 必要な参照と処理条件を確認します。
         if (Owner.PhaseController == null ||
             !Owner.PhaseController.TryGetCurrentPhaseComponent<S2P2BossReferences>(out var references) ||
             references.AnimationParameters == null || references.StateParameters == null)
@@ -59,8 +62,11 @@ public sealed class S2P2BossRecoilState : BossActionStateBase<S2P2BossRecoilStat
 
         m_elapsed = 0f;
         m_startFrame = Time.frameCount;
+
         // 同じ脚以外への割り込みにも、最新のStateを先頭から確実に再生する。
         m_animator.Play(m_stateHash, m_layerIndex, 0f);
+
+        // 処理結果を呼び出し元へ返します。
         return true;
     }
 
@@ -68,6 +74,7 @@ public sealed class S2P2BossRecoilState : BossActionStateBase<S2P2BossRecoilStat
     /// <param name="deltaTime">前フレームからの秒数。</param>
     protected override void UpdateAction(float deltaTime)
     {
+        // 必要な参照と処理条件を確認します。
         if (m_animator == null)
         {
             FailAction();
