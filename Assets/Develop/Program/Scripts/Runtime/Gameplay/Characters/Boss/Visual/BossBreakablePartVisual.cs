@@ -1,99 +1,125 @@
-using System;
+ï»¿using System;
 using System.Collections;
 using UnityEngine;
 
 /// <summary>
-/// ƒ{ƒX”j‰ó‰Â”\•”ˆÊ‚ÌŒ©‚½–Ú‚ğ§Œä‚µ‚Ü‚·B
+/// ãƒœã‚¹ç ´å£Šå¯èƒ½éƒ¨ä½ã®è¦‹ãŸç›®ã‚’åˆ¶å¾¡ã—ã¾ã™ã€‚
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class BossBreakablePartVisual :
     MonoBehaviour
 {
-    [Header("”j‰ó‰‰o")]
-    [SerializeField, Header("¶¬À•W")]
+    /// <summary>
+    /// ãƒ¡ãƒƒã‚·ãƒ¥ã®Rendererå‚ç…§ã‚’è§£æ±ºã™ã‚‹æ–¹æ³•ã§ã™ã€‚
+    /// </summary>
+    public enum MeshReferenceMode
+    {
+        // æ—¢å­˜ã®Prefabãƒ»Sceneã‚’ç¶­æŒã™ã‚‹ãŸã‚ã€Registryæ–¹å¼ã‚’æ—¢å®šå€¤ã«ã—ã¾ã™ã€‚
+        [InspectorName("Registryå‚ç…§")]
+        REGISTRY = 0,
+
+        // Rendererã‚’Inspectorã§å€‹åˆ¥ã«æŒ‡å®šã—ã¾ã™ã€‚
+        [InspectorName("ç›´æ¥æŒ‡å®š")]
+        DIRECT = 1
+    }
+
+    [Header("ç ´å£Šæ¼”å‡º")]
+    [SerializeField, Header("ç”Ÿæˆåº§æ¨™")]
     private Transform spawnTransform;
-    [SerializeField, Header("”j‰ó‰¹º")]
+    [SerializeField, Header("ç ´å£ŠéŸ³å£°")]
     private AudioID audioID;
     [SerializeField]
     private AudioEmitter        m_audioEmitter;
-    [SerializeField, Header("”j‰óƒGƒtƒFƒNƒg")]
+    [SerializeField, Header("ç ´å£Šã‚¨ãƒ•ã‚§ã‚¯ãƒˆ")]
     private EffectDefinition m_effectDefinition;
     [SerializeField]
     private EffectEmitter m_effectEmitter;
 
-    [Header("”j‰ó•\¦")]
+    [Header("ç ´å£Šæ™‚è¡¨ç¤º")]
 
-    // ”j‰ó‚É“K—p‚·‚éŒ©‚½–Úˆ—
+    // ç ´å£Šæ™‚ã«é©ç”¨ã™ã‚‹è¦‹ãŸç›®å‡¦ç†
     [SerializeField]
     private BossBreakablePartBrokenVisualAction
         m_brokenVisualActions =
             BossBreakablePartBrokenVisualAction.DISABLE_NORMAL_MESH |
             BossBreakablePartBrokenVisualAction.ENABLE_BROKEN_MESH;
 
-    [Header("ƒƒbƒVƒ…QÆ")]
+    [Header("ãƒ¡ãƒƒã‚·ãƒ¥å‚ç…§")]
 
-    // ƒƒbƒVƒ…QÆŠÇ— 
+    // é€šå¸¸ãƒ»ç ´å£Šå¾ŒRendererã®å–å¾—æ–¹å¼
+    [SerializeField]
+    private MeshReferenceMode m_meshReferenceMode = MeshReferenceMode.REGISTRY;
+
+    // Registryæ–¹å¼ã§ä½¿ç”¨ã™ã‚‹ãƒ¡ãƒƒã‚·ãƒ¥å‚ç…§ç®¡ç†
     [SerializeField]
     private MeshReferenceRegistry m_meshReferenceRegistry;
 
-    // ’Êí‚ÌƒƒbƒVƒ…ID
+    // é€šå¸¸æ™‚ã®ãƒ¡ãƒƒã‚·ãƒ¥ID
     [SerializeField]
     private string m_normalMeshId;
 
-    // ”j‰óŒã‚ÌƒƒbƒVƒ…ID
+    // ç ´å£Šå¾Œã®ãƒ¡ãƒƒã‚·ãƒ¥ID
     [SerializeField]
     private string m_brokenMeshId;
 
+    // ç›´æ¥æŒ‡å®šæ–¹å¼ã§ä½¿ç”¨ã™ã‚‹é€šå¸¸æ™‚ã®Renderer
+    [SerializeField]
+    private Renderer m_directNormalRenderer;
+
+    // ç›´æ¥æŒ‡å®šæ–¹å¼ã§ä½¿ç”¨ã™ã‚‹ç ´å£Šå¾Œã®Renderer
+    [SerializeField]
+    private Renderer m_directBrokenRenderer;
+
     [Header("Material")]
 
-    // Emissive‚ğ‘€ì‚·‚éMaterial Slot
+    // Emissiveã‚’æ“ä½œã™ã‚‹Material Slot
     [SerializeField, Min(0)]
     private int m_materialSlotIndex;
 
-    // Emissive‹­“x‚ÌShader Property–¼
+    // Emissiveå¼·åº¦ã®Shader Propertyå
     [SerializeField]
     private string m_emissivePropertyName =
         "_EmissiveIntencity";
 
-    // ”j‰óŒã‚Éİ’è‚·‚éEmissive’l
+    // ç ´å£Šå¾Œã«è¨­å®šã™ã‚‹Emissiveå€¤
     [SerializeField, Min(0.0f)]
     private float m_brokenEmissiveValue =
         0.0f;
 
-    // ”í’e‰‰oƒpƒ‰ƒ[ƒ^
-    [SerializeField, Header("”í’e‰‰o")]
+    // è¢«å¼¾æ¼”å‡ºãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿
+    [SerializeField, Header("è¢«å¼¾æ¼”å‡º")]
     private BossBreakablePartFeedbackParameterAsset
         m_feedbackParameter;
 
-    // ’Êí‚ÌRenderer
+    // é€šå¸¸æ™‚ã®Renderer
     private Renderer m_normalRenderer;
 
-    // ”j‰óŒã‚ÌRenderer
+    // ç ´å£Šå¾Œã®Renderer
     private Renderer m_brokenRenderer;
 
-    // Emissive‘€ì—p
+    // Emissiveæ“ä½œç”¨
     private MaterialPropertyBlock
         m_materialPropertyBlock;
 
     // Shader Property ID
     private int m_emissivePropertyID;
 
-    // ’Êí‚ÌEmissive’l
+    // é€šå¸¸æ™‚ã®Emissiveå€¤
     private float m_initialEmissiveValue;
 
-    // ”í’e‰‰oCoroutine
+    // è¢«å¼¾æ¼”å‡ºCoroutine
     private Coroutine m_feedbackCoroutine;
 
-    // Emissive§Œä‚ªg—p‰Â”\‚©
+    // Emissiveåˆ¶å¾¡ãŒä½¿ç”¨å¯èƒ½ã‹
     private bool m_canControlEmissive;
 
     /// <summary>
-    /// ”í’e‰‰o‚ªI—¹‚µ‚½‚Æ‚«‚É’Ê’m‚³‚ê‚Ü‚·B
+    /// è¢«å¼¾æ¼”å‡ºãŒçµ‚äº†ã—ãŸã¨ãã«é€šçŸ¥ã•ã‚Œã¾ã™ã€‚
     /// </summary>
     public event Action FeedbackCompleted;
 
     /// <summary>
-    /// ‰Šú‰»‚µ‚Ü‚·B
+    /// åˆæœŸåŒ–ã—ã¾ã™ã€‚
     /// </summary>
     private void Awake()
     {
@@ -105,7 +131,7 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// ”í’e‰‰o‚ğÅ‰‚©‚çÄ¶‚µ‚Ü‚·B
+    /// è¢«å¼¾æ¼”å‡ºã‚’æœ€åˆã‹ã‚‰å†ç”Ÿã—ã¾ã™ã€‚
     /// </summary>
     public void PlayDamageFeedback()
     {
@@ -119,8 +145,8 @@ public sealed class BossBreakablePartVisual :
         }
 
         /*
-         * Ä”í’e‚Íˆê“x’Êí’l‚Ö–ß‚µA
-         * Å‰‚©‚ç”í’e‰‰o‚ğÄ¶‚µ‚Ü‚·B
+         * å†è¢«å¼¾æ™‚ã¯ä¸€åº¦é€šå¸¸å€¤ã¸æˆ»ã—ã€
+         * æœ€åˆã‹ã‚‰è¢«å¼¾æ¼”å‡ºã‚’å†ç”Ÿã—ã¾ã™ã€‚
          */
         RestoreEmissive();
 
@@ -130,13 +156,13 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// İ’è‚³‚ê‚Ä‚¢‚é”j‰ó•\Œ»‚ğ“K—p‚µ‚Ü‚·B
+    /// è¨­å®šã•ã‚Œã¦ã„ã‚‹ç ´å£Šæ™‚è¡¨ç¾ã‚’é©ç”¨ã—ã¾ã™ã€‚
     /// </summary>
     public void SetBrokenVisual()
     {
         /*
-         * ”í’e‰‰o’†‚Ìê‡‚Í’â~‚µ‚ÄA
-         * ˆê“x’Êí‚ÌEmissive’l‚Ö–ß‚µ‚Ü‚·B
+         * è¢«å¼¾æ¼”å‡ºä¸­ã®å ´åˆã¯åœæ­¢ã—ã¦ã€
+         * ä¸€åº¦é€šå¸¸ã®Emissiveå€¤ã¸æˆ»ã—ã¾ã™ã€‚
          */
         StopDamageFeedback();
 
@@ -168,7 +194,7 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// ”í’e‰‰o‚ğ’â~‚µ‚Ü‚·B
+    /// è¢«å¼¾æ¼”å‡ºã‚’åœæ­¢ã—ã¾ã™ã€‚
     /// </summary>
     public void StopDamageFeedback()
     {
@@ -185,15 +211,40 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// ƒƒbƒVƒ…QÆ‚ğæ“¾‚µ‚Ü‚·B
+    /// è¨­å®šã•ã‚ŒãŸæ–¹å¼ã‹ã‚‰é€šå¸¸ãƒ»ç ´å£Šå¾Œã®Rendererã‚’è§£æ±ºã—ã¾ã™ã€‚
     /// </summary>
     private void InitializeMeshReferences()
     {
+        switch (m_meshReferenceMode)
+        {
+            case MeshReferenceMode.REGISTRY:
+                InitializeRegistryMeshReferences();
+                break;
+
+            case MeshReferenceMode.DIRECT:
+                InitializeDirectMeshReferences();
+                break;
+
+            default:
+                Debug.LogError(
+                    $"[{nameof(BossBreakablePartVisual)}] " +
+                    $"æœªå¯¾å¿œã®ãƒ¡ãƒƒã‚·ãƒ¥å‚ç…§æ–¹å¼ã§ã™: {m_meshReferenceMode}",
+                    this);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Registryã¨ãƒ¡ãƒƒã‚·ãƒ¥IDã‹ã‚‰Rendererã‚’å–å¾—ã—ã¾ã™ã€‚
+    /// </summary>
+    private void InitializeRegistryMeshReferences()
+    {
+        // Registryæ–¹å¼ã§ã¯æŒ‡å®šã•ã‚ŒãŸå‚ç…§ç®¡ç†ã‚’å¿…é ˆã¨ã—ã¾ã™ã€‚
         if (m_meshReferenceRegistry == null)
         {
             Debug.LogError(
                 $"[{nameof(BossBreakablePartVisual)}] " +
-                $"{nameof(MeshReferenceRegistry)}‚ªİ’è‚³‚ê‚Ä‚¢‚Ü‚¹‚ñB",
+                $"{nameof(MeshReferenceRegistry)}ãŒè¨­å®šã•ã‚Œã¦ã„ã¾ã›ã‚“ã€‚",
                 this);
 
             return;
@@ -202,8 +253,8 @@ public sealed class BossBreakablePartVisual :
         InitializeNormalRenderer();
 
         /*
-         * ”j‰óƒƒbƒVƒ…‚ğg—p‚·‚éİ’è‚Ìê‡‚Ì‚İæ“¾‚µ‚Ü‚·B
-         * Emissive•ÏX‚¾‚¯‚Ìê‡‚Í”j‰óƒƒbƒVƒ…‚ğ•K—v‚Æ‚µ‚Ü‚¹‚ñB
+         * ç ´å£Šãƒ¡ãƒƒã‚·ãƒ¥ã‚’ä½¿ç”¨ã™ã‚‹è¨­å®šã®å ´åˆã®ã¿å–å¾—ã—ã¾ã™ã€‚
+         * Emissiveå¤‰æ›´ã ã‘ã®å ´åˆã¯ç ´å£Šãƒ¡ãƒƒã‚·ãƒ¥ã‚’å¿…è¦ã¨ã—ã¾ã›ã‚“ã€‚
          */
         if (HasBrokenVisualAction(
                 BossBreakablePartBrokenVisualAction
@@ -214,7 +265,41 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// ’ÊíRenderer‚ğæ“¾‚µ‚Ü‚·B
+    /// Inspectorã§ç›´æ¥æŒ‡å®šã•ã‚ŒãŸRendererã‚’å–å¾—ã—ã¾ã™ã€‚
+    /// </summary>
+    private void InitializeDirectMeshReferences()
+    {
+        // é€šå¸¸Rendererã‚’å–å¾—ã—ã¾ã™ã€‚Registryã‚„ãƒ¡ãƒƒã‚·ãƒ¥IDã¯å‚ç…§ã—ã¾ã›ã‚“ã€‚
+        m_normalRenderer = m_directNormalRenderer;
+
+        if (m_normalRenderer == null)
+        {
+            Debug.LogError(
+                $"[{nameof(BossBreakablePartVisual)}] " +
+                "é€šå¸¸RendererãŒç›´æ¥æŒ‡å®šã•ã‚Œã¦ã„ã¾ã›ã‚“ã€‚",
+                this);
+        }
+
+        // ç ´å£Šå¾ŒRendererã‚’ä½¿ç”¨ã™ã‚‹è¨­å®šã®å ´åˆã«é™ã‚Šã€å‚ç…§ã‚’å–å¾—ã—ã¾ã™ã€‚
+        if (!HasBrokenVisualAction(
+                BossBreakablePartBrokenVisualAction.ENABLE_BROKEN_MESH))
+        {
+            return;
+        }
+
+        m_brokenRenderer = m_directBrokenRenderer;
+
+        if (m_brokenRenderer == null)
+        {
+            Debug.LogError(
+                $"[{nameof(BossBreakablePartVisual)}] " +
+                "ç ´å£Šãƒ¡ãƒƒã‚·ãƒ¥ã‚’ä½¿ç”¨ã™ã‚‹è¨­å®šã§ã™ãŒã€ç ´å£Šå¾ŒRendererãŒç›´æ¥æŒ‡å®šã•ã‚Œã¦ã„ã¾ã›ã‚“ã€‚",
+                this);
+        }
+    }
+
+    /// <summary>
+    /// Registryã‹ã‚‰é€šå¸¸Rendererã‚’å–å¾—ã—ã¾ã™ã€‚
     /// </summary>
     private void InitializeNormalRenderer()
     {
@@ -223,7 +308,7 @@ public sealed class BossBreakablePartVisual :
         {
             Debug.LogError(
                 $"[{nameof(BossBreakablePartVisual)}] " +
-                "’ÊíƒƒbƒVƒ…ID‚ªİ’è‚³‚ê‚Ä‚¢‚Ü‚¹‚ñB",
+                "é€šå¸¸ãƒ¡ãƒƒã‚·ãƒ¥IDãŒè¨­å®šã•ã‚Œã¦ã„ã¾ã›ã‚“ã€‚",
                 this);
 
             return;
@@ -235,13 +320,13 @@ public sealed class BossBreakablePartVisual :
         {
             Debug.LogError(
                 $"[{nameof(BossBreakablePartVisual)}] " +
-                $"’ÊíƒƒbƒVƒ…IDu{m_normalMeshId}v‚ªŒ©‚Â‚©‚è‚Ü‚¹‚ñB",
+                $"é€šå¸¸ãƒ¡ãƒƒã‚·ãƒ¥IDã€Œ{m_normalMeshId}ã€ãŒè¦‹ã¤ã‹ã‚Šã¾ã›ã‚“ã€‚",
                 this);
         }
     }
 
     /// <summary>
-    /// ”j‰óŒãRenderer‚ğæ“¾‚µ‚Ü‚·B
+    /// Registryã‹ã‚‰ç ´å£Šå¾ŒRendererã‚’å–å¾—ã—ã¾ã™ã€‚
     /// </summary>
     private void InitializeBrokenRenderer()
     {
@@ -250,8 +335,8 @@ public sealed class BossBreakablePartVisual :
         {
             Debug.LogError(
                 $"[{nameof(BossBreakablePartVisual)}] " +
-                "”j‰óƒƒbƒVƒ…‚ğg—p‚·‚éİ’è‚Å‚·‚ªA" +
-                "”j‰óƒƒbƒVƒ…ID‚ªİ’è‚³‚ê‚Ä‚¢‚Ü‚¹‚ñB",
+                "ç ´å£Šãƒ¡ãƒƒã‚·ãƒ¥ã‚’ä½¿ç”¨ã™ã‚‹è¨­å®šã§ã™ãŒã€" +
+                "ç ´å£Šãƒ¡ãƒƒã‚·ãƒ¥IDãŒè¨­å®šã•ã‚Œã¦ã„ã¾ã›ã‚“ã€‚",
                 this);
 
             return;
@@ -263,13 +348,13 @@ public sealed class BossBreakablePartVisual :
         {
             Debug.LogError(
                 $"[{nameof(BossBreakablePartVisual)}] " +
-                $"”j‰óƒƒbƒVƒ…IDu{m_brokenMeshId}v‚ªŒ©‚Â‚©‚è‚Ü‚¹‚ñB",
+                $"ç ´å£Šãƒ¡ãƒƒã‚·ãƒ¥IDã€Œ{m_brokenMeshId}ã€ãŒè¦‹ã¤ã‹ã‚Šã¾ã›ã‚“ã€‚",
                 this);
         }
     }
 
     /// <summary>
-    /// ‰Šú•\¦ó‘Ô‚ğİ’è‚µ‚Ü‚·B
+    /// åˆæœŸè¡¨ç¤ºçŠ¶æ…‹ã‚’è¨­å®šã—ã¾ã™ã€‚
     /// </summary>
     private void InitializeVisualState()
     {
@@ -277,8 +362,8 @@ public sealed class BossBreakablePartVisual :
             true);
 
         /*
-         * ”j‰óƒƒbƒVƒ…‚ğg—p‚·‚éê‡‚Í
-         * ‰Šúó‘Ô‚Å‚Í”ñ•\¦‚É‚µ‚Ü‚·B
+         * ç ´å£Šãƒ¡ãƒƒã‚·ãƒ¥ã‚’ä½¿ç”¨ã™ã‚‹å ´åˆã¯
+         * åˆæœŸçŠ¶æ…‹ã§ã¯éè¡¨ç¤ºã«ã—ã¾ã™ã€‚
          */
         if (m_brokenRenderer != null)
         {
@@ -288,7 +373,7 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// Emissive‘€ì‚É•K—v‚Èî•ñ‚ğ‰Šú‰»‚µ‚Ü‚·B
+    /// Emissiveæ“ä½œã«å¿…è¦ãªæƒ…å ±ã‚’åˆæœŸåŒ–ã—ã¾ã™ã€‚
     /// </summary>
     private void InitializeEmissive()
     {
@@ -312,7 +397,7 @@ public sealed class BossBreakablePartVisual :
             Debug.LogError(
                 $"[{nameof(BossBreakablePartVisual)}] " +
                 $"Material Slot Index " +
-                $"{m_materialSlotIndex} ‚ª”ÍˆÍŠO‚Å‚·B",
+                $"{m_materialSlotIndex} ãŒç¯„å›²å¤–ã§ã™ã€‚",
                 this);
 
             return;
@@ -326,7 +411,7 @@ public sealed class BossBreakablePartVisual :
         {
             Debug.LogError(
                 $"[{nameof(BossBreakablePartVisual)}] " +
-                "‘ÎÛMaterial‚ªİ’è‚³‚ê‚Ä‚¢‚Ü‚¹‚ñB",
+                "å¯¾è±¡MaterialãŒè¨­å®šã•ã‚Œã¦ã„ã¾ã›ã‚“ã€‚",
                 this);
 
             return;
@@ -341,9 +426,9 @@ public sealed class BossBreakablePartVisual :
         {
             Debug.LogError(
                 $"[{nameof(BossBreakablePartVisual)}] " +
-                $"Material‚É " +
+                $"Materialã« " +
                 $"{m_emissivePropertyName} " +
-                "‚ª‘¶İ‚µ‚Ü‚¹‚ñB",
+                "ãŒå­˜åœ¨ã—ã¾ã›ã‚“ã€‚",
                 this);
 
             return;
@@ -361,8 +446,9 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// ”í’e‚ÌEmissive‰‰o‚ğÀs‚µ‚Ü‚·B
+    /// è¢«å¼¾æ™‚ã®Emissiveæ¼”å‡ºã‚’å®Ÿè¡Œã—ã¾ã™ã€‚
     /// </summary>
+    /// <returns>è¢«å¼¾æ¼”å‡ºã‚’é †ç•ªã«å®Ÿè¡Œã™ã‚‹Coroutineã€‚</returns>
     private IEnumerator DamageFeedbackCoroutine()
     {
         if (!m_canControlEmissive ||
@@ -380,14 +466,14 @@ public sealed class BossBreakablePartVisual :
             m_initialEmissiveValue +
             m_feedbackParameter.EmissiveIncrease;
 
-        // Emissiveã¸
+        // Emissiveä¸Šæ˜‡
         yield return ChangeEmissiveCoroutine(
             m_initialEmissiveValue,
             maxEmissive,
             m_feedbackParameter.RiseDuration,
             m_feedbackParameter.RiseCurve);
 
-        // Emissive‰º~
+        // Emissiveä¸‹é™
         yield return ChangeEmissiveCoroutine(
             maxEmissive,
             m_initialEmissiveValue,
@@ -403,8 +489,13 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// Emissive’l‚ğw’èŠÔ‚Å•ÏX‚µ‚Ü‚·B
+    /// Emissiveå€¤ã‚’æŒ‡å®šæ™‚é–“ã§å¤‰æ›´ã—ã¾ã™ã€‚
     /// </summary>
+    /// <param name="startValue">è£œé–“é–‹å§‹æ™‚ã®Emissiveå€¤ã€‚</param>
+    /// <param name="endValue">è£œé–“çµ‚äº†æ™‚ã®Emissiveå€¤ã€‚</param>
+    /// <param name="duration">è£œé–“ã«ã‹ã‘ã‚‹ç§’æ•°ã€‚</param>
+    /// <param name="curve">è£œé–“ã®é€²è¡Œåº¦ã‚’è©•ä¾¡ã™ã‚‹ã‚«ãƒ¼ãƒ–ã€‚æœªè¨­å®šæ™‚ã¯ç·šå½¢è£œé–“ã€‚</param>
+    /// <returns>æŒ‡å®šæ™‚é–“ã§Emissiveã‚’è£œé–“ã™ã‚‹Coroutineã€‚</returns>
     private IEnumerator ChangeEmissiveCoroutine(
         float startValue,
         float endValue,
@@ -456,7 +547,7 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// ”j‰ó‚ÌEmissive’l‚ğ“K—p‚µ‚Ü‚·B
+    /// ç ´å£Šæ™‚ã®Emissiveå€¤ã‚’é©ç”¨ã—ã¾ã™ã€‚
     /// </summary>
     private void ApplyBrokenEmissive()
     {
@@ -464,8 +555,8 @@ public sealed class BossBreakablePartVisual :
         {
             Debug.LogWarning(
                 $"[{nameof(BossBreakablePartVisual)}] " +
-                "”j‰óEmissive‚ªİ’è‚³‚ê‚Ä‚¢‚Ü‚·‚ªA" +
-                "Emissive‚ğ‘€ì‚Å‚«‚Ü‚¹‚ñB",
+                "ç ´å£Šæ™‚EmissiveãŒè¨­å®šã•ã‚Œã¦ã„ã¾ã™ãŒã€" +
+                "Emissiveã‚’æ“ä½œã§ãã¾ã›ã‚“ã€‚",
                 this);
 
             return;
@@ -476,8 +567,9 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// Emissive’l‚ğİ’è‚µ‚Ü‚·B
+    /// Emissiveå€¤ã‚’è¨­å®šã—ã¾ã™ã€‚
     /// </summary>
+    /// <param name="value">å¯¾è±¡Material Slotã«é©ç”¨ã™ã‚‹Emissiveå€¤ã€‚</param>
     private void SetEmissive(
         float value)
     {
@@ -501,7 +593,7 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// Emissive‚ğ’Êí’l‚Ö–ß‚µ‚Ü‚·B
+    /// Emissiveã‚’é€šå¸¸å€¤ã¸æˆ»ã—ã¾ã™ã€‚
     /// </summary>
     private void RestoreEmissive()
     {
@@ -515,8 +607,9 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// ’ÊíƒƒbƒVƒ…‚Ì—LŒøó‘Ô‚ğİ’è‚µ‚Ü‚·B
+    /// é€šå¸¸ãƒ¡ãƒƒã‚·ãƒ¥ã®æœ‰åŠ¹çŠ¶æ…‹ã‚’è¨­å®šã—ã¾ã™ã€‚
     /// </summary>
+    /// <param name="isActive">é€šå¸¸ãƒ¡ãƒƒã‚·ãƒ¥ã®GameObjectã‚’æœ‰åŠ¹ã«ã™ã‚‹ã‹ã€‚</param>
     private void SetNormalMeshActive(
         bool isActive)
     {
@@ -530,8 +623,9 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// ”j‰óƒƒbƒVƒ…‚Ì—LŒøó‘Ô‚ğİ’è‚µ‚Ü‚·B
+    /// ç ´å£Šãƒ¡ãƒƒã‚·ãƒ¥ã®æœ‰åŠ¹çŠ¶æ…‹ã‚’è¨­å®šã—ã¾ã™ã€‚
     /// </summary>
+    /// <param name="isActive">ç ´å£Šå¾Œãƒ¡ãƒƒã‚·ãƒ¥ã®GameObjectã‚’æœ‰åŠ¹ã«ã™ã‚‹ã‹ã€‚</param>
     private void SetBrokenMeshActive(
         bool isActive)
     {
@@ -545,8 +639,13 @@ public sealed class BossBreakablePartVisual :
     }
 
     /// <summary>
-    /// w’è‚µ‚½”j‰ó•\Œ»‚ª—LŒø‚©Šm”F‚µ‚Ü‚·B
+    /// æŒ‡å®šã—ãŸç ´å£Šæ™‚è¡¨ç¾ãŒæœ‰åŠ¹ã‹ç¢ºèªã—ã¾ã™ã€‚
     /// </summary>
+    /// <param name="action">ç¢ºèªã™ã‚‹ç ´å£Šæ™‚è¡¨ç¾ã®ãƒ•ãƒ©ã‚°ã€‚</param>
+    /// <returns>
+    /// trueï¼šæŒ‡å®šã•ã‚ŒãŸãƒ•ãƒ©ã‚°ãŒã™ã¹ã¦æœ‰åŠ¹ã§ã™ã€‚
+    /// falseï¼šæŒ‡å®šã•ã‚ŒãŸãƒ•ãƒ©ã‚°ã®ä¸€éƒ¨ã¾ãŸã¯å…¨éƒ¨ãŒç„¡åŠ¹ã§ã™ã€‚
+    /// </returns>
     private bool HasBrokenVisualAction(
         BossBreakablePartBrokenVisualAction action)
     {
