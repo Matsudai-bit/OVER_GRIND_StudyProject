@@ -83,6 +83,13 @@ public sealed class AttackHitbox : MonoBehaviour
     [SerializeField]
     private LayerMask m_targetLayerMask;
 
+    /// <summary>動的生成した攻撃判定の対象レイヤーを設定します。</summary>
+    /// <param name="targetLayers">ダメージ受付対象のレイヤー。</param>
+    public void SetTargetLayers(LayerMask targetLayers)
+    {
+        m_targetLayerMask = targetLayers;
+    }
+
     // パラメータ未設定時に使用する基本ダメージ量
     [SerializeField, Header("デフォルト設定ダメージ")]
     [Min(0)]

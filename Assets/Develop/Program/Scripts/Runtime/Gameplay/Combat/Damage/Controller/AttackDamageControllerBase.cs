@@ -1,17 +1,20 @@
-using UnityEngine;
+ï»¿using UnityEngine;
 
 /// <summary>
-/// UŒ‚ƒ_ƒ[ƒWŠÇ—‚Ì‹¤’ÊƒCƒ“ƒ^[ƒtƒF[ƒX‚ğ’ñ‹Ÿ‚µ‚Ü‚·B
+/// æ”»æ’ƒãƒ€ãƒ¡ãƒ¼ã‚¸ç®¡ç†ã®å…±é€šã‚¤ãƒ³ã‚¿ãƒ¼ãƒ•ã‚§ãƒ¼ã‚¹ã‚’æä¾›ã—ã¾ã™ã€‚
 /// </summary>
 public abstract class AttackDamageControllerBase : MonoBehaviour
 {
+    /// <summary>ãƒ€ãƒ¡ãƒ¼ã‚¸é©ç”¨å¤±æ•—æ™‚ã«æœ¬ä½“Hitboxã®æœ‰åŠ¹åŒ–ã‚’æ‹’å¦ã™ã‚‹ã‹ã€‚</summary>
+    public virtual bool RequiresValidDamageSettings => false;
+
     /// <summary>
-    /// w’è‚µ‚½UŒ‚‚Ìƒ_ƒ[ƒWƒpƒ‰ƒ[ƒ^‚ğ“K—p‚µ‚Ü‚·B
+    /// æŒ‡å®šã—ãŸæ”»æ’ƒã®ãƒ€ãƒ¡ãƒ¼ã‚¸ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã‚’é©ç”¨ã—ã¾ã™ã€‚
     /// </summary>
-    /// <param name="attackIdentifier">“K—p‚·‚éUŒ‚IDB</param>
+    /// <param name="attackIdentifier">é©ç”¨ã™ã‚‹æ”»æ’ƒIDã€‚</param>
     /// <returns>
-    /// trueF“K—p‚µ‚Ü‚µ‚½B
-    /// falseF“K—p‚Å‚«‚Ü‚¹‚ñ‚Å‚µ‚½B
+    /// trueï¼šé©ç”¨ã—ã¾ã—ãŸã€‚
+    /// falseï¼šé©ç”¨ã§ãã¾ã›ã‚“ã§ã—ãŸã€‚
     /// </returns>
     public abstract bool ApplyDamageParameters(
         AttackIdentifier attackIdentifier);

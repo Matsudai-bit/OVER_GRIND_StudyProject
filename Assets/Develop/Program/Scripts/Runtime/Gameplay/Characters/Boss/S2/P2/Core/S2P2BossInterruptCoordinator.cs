@@ -33,7 +33,7 @@ public sealed class S2P2BossInterruptCoordinator : MonoBehaviour
     public bool IsCompletionPending => m_finalRequested;
     /// <summary>現在参加可能なP2状態か。</summary>
     public bool IsAvailable => isActiveAndEnabled && m_owner != null &&
-        m_owner.isActiveAndEnabled && (m_gameplayControl == null || m_gameplayControl.IsControlEnabled) &&
+        m_owner.isActiveAndEnabled && !m_owner.IsStateExecutionSuspended && (m_gameplayControl == null || m_gameplayControl.IsControlEnabled) &&
         m_objective != null && m_objective.IsMonitoring &&
         m_owner.PhaseController != null && m_owner.PhaseController.CurrentPhase == BossPhaseID.PHASE_2 &&
         !m_owner.PhaseController.IsTransitioning && m_owner.StateMachine != null;
@@ -104,6 +104,18 @@ public sealed class S2P2BossInterruptCoordinator : MonoBehaviour
         if (IsDownExecuting())
             return;
         TryQueue<S2P2BossRecoilState>(S2P2BossRequestPriority.RECOIL, true, out _, id);
+    }
+
+    /// <summary>外部の強制Idleに備え、通常の状態予約を破棄します。</summary>
+    /// <returns>true：Idleへ移行可能。false：P2完了処理を優先。</returns>
+    public bool TryCancelForForcedIdle()
+    {
+        if (m_finalRequested || m_completionSent) return false;
+        m_pending?.Cancel();
+        m_active?.Cancel();
+        m_pending = null;
+        m_active = null;
+        return true;
     }
 
     /// <summary>Graphが停止した際、未実行の通常要求だけを取り消します。</summary>

@@ -1,56 +1,56 @@
-using System;
+ï»¿using System;
 using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// ƒ{ƒX‚ÌUŒ‚İ’è‚ğŠÇ—‚µ‚Ü‚·B
+/// ãƒœã‚¹ã®æ”»æ’ƒè¨­å®šã‚’ç®¡ç†ã—ã¾ã™ã€‚
 /// </summary>
-/// <typeparam name="TAttackType">UŒ‚í—ŞB</typeparam>
-public abstract class BossAttackSettings<TAttackType> : MonoBehaviour
+/// <typeparam name="TAttackType">æ”»æ’ƒç¨®é¡ã€‚</typeparam>
+public abstract class BossAttackSettings<TAttackType> : BossAttackSettingsBase
     where TAttackType : Enum
 {
     /// <summary>
-    /// UŒ‚‚²‚Æ‚Ìİ’è‚Å‚·B
+    /// æ”»æ’ƒã”ã¨ã®è¨­å®šã§ã™ã€‚
     /// </summary>
     [Serializable]
     protected sealed class AttackSetting
     {
-        // UŒ‚í—Ş
+        // æ”»æ’ƒç¨®é¡
         [SerializeField]
         private TAttackType m_attackType;
 
-        // UŒ‚ID
+        // æ”»æ’ƒID
         [SerializeField]
         private AttackIdentifier m_attackIdentifier;
 
-        // Animator Trigger–¼
+        // Animator Triggerå
         [SerializeField]
         private string m_animationTriggerName;
 
         /// <summary>
-        /// UŒ‚í—Ş‚ğæ“¾‚µ‚Ü‚·B
+        /// æ”»æ’ƒç¨®é¡ã‚’å–å¾—ã—ã¾ã™ã€‚
         /// </summary>
         public TAttackType AttackType => m_attackType;
 
         /// <summary>
-        /// UŒ‚ID‚ğæ“¾‚µ‚Ü‚·B
+        /// æ”»æ’ƒIDã‚’å–å¾—ã—ã¾ã™ã€‚
         /// </summary>
         public AttackIdentifier AttackIdentifier =>
             m_attackIdentifier;
 
         /// <summary>
-        /// Animator Trigger–¼‚ğæ“¾‚µ‚Ü‚·B
+        /// Animator Triggeråã‚’å–å¾—ã—ã¾ã™ã€‚
         /// </summary>
         public string AnimationTriggerName =>
             m_animationTriggerName;
     }
 
-    // UŒ‚İ’èˆê——
+    // æ”»æ’ƒè¨­å®šä¸€è¦§
     [SerializeField]
     private List<AttackSetting> m_attackSettings = new();
 
     /// <summary>
-    /// w’èUŒ‚‚Ìİ’è‚ğæ“¾‚µ‚Ü‚·B
+    /// æŒ‡å®šæ”»æ’ƒã®è¨­å®šã‚’å–å¾—ã—ã¾ã™ã€‚
     /// </summary>
     public bool TryGetAttackSetting(
         TAttackType attackType,
@@ -59,6 +59,13 @@ public abstract class BossAttackSettings<TAttackType> : MonoBehaviour
     {
         EqualityComparer<TAttackType> comparer =
             EqualityComparer<TAttackType>.Default;
+
+        if (m_attackSettings == null)
+        {
+            attackIdentifier = null;
+            animationTriggerName = string.Empty;
+            return false;
+        }
 
         foreach (AttackSetting attackSetting in m_attackSettings)
         {
@@ -77,13 +84,33 @@ public abstract class BossAttackSettings<TAttackType> : MonoBehaviour
                 attackSetting.AnimationTriggerName;
 
             return attackIdentifier != null &&
-                   !string.IsNullOrEmpty(
-                       animationTriggerName);
+                   (!RequiresAnimationTrigger ||
+                    !string.IsNullOrEmpty(animationTriggerName));
         }
 
         attackIdentifier = null;
         animationTriggerName = string.Empty;
 
+        return false;
+    }
+
+    /// <summary>ã‚¢ãƒ‹ãƒ¡ãƒ¼ã‚·ãƒ§ãƒ³è¨­å®šã¨ã¯ç‹¬ç«‹ã—ã¦æ”»æ’ƒIDã‚’å–å¾—ã—ã¾ã™ã€‚</summary>
+    /// <param name="attackType">æ”»æ’ƒç¨®é¡ã€‚</param>
+    /// <param name="attackIdentifier">å–å¾—ã—ãŸæ”»æ’ƒIDã€‚</param>
+    /// <returns>trueï¼šIDã‚’å–å¾—ã—ã¾ã—ãŸã€‚falseï¼šæœªç™»éŒ²ã§ã™ã€‚</returns>
+    public bool TryGetAttackIdentifier(TAttackType attackType, out AttackIdentifier attackIdentifier)
+    {
+        attackIdentifier = null;
+        if (m_attackSettings == null) return false;
+
+        foreach (AttackSetting setting in m_attackSettings)
+        {
+            if (setting == null || !EqualityComparer<TAttackType>.Default.Equals(setting.AttackType, attackType))
+                continue;
+
+            attackIdentifier = setting.AttackIdentifier;
+            return attackIdentifier != null;
+        }
         return false;
     }
 }

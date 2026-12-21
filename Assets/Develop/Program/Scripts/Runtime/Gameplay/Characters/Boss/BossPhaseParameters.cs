@@ -1,61 +1,69 @@
-/// <summary>
-/// ƒ{ƒX‚ÌŒ»İƒtƒF[ƒY‚Åg—p‚·‚éƒpƒ‰ƒ[ƒ^‚ğ•Û‚µ‚Ü‚·B
-/// </summary>
+ï»¿using System;
+using System.Collections.Generic;
+
+/// <summary>ãƒ•ã‚§ãƒ¼ã‚ºã§ä½¿ç”¨ã™ã‚‹å‹åˆ¥ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã‚’ä¿æŒã—ã¾ã™ã€‚å¾“æ¥ã®S1 APIã‚‚ç¶­æŒã—ã¾ã™ã€‚</summary>
 public sealed class BossPhaseParameters
 {
-    // ƒpƒ‰ƒ[ƒ^‚ğ‚½‚È‚¢ƒtƒF[ƒY‚Åg—p‚·‚é‹óƒf[ƒ^
-    private static readonly BossPhaseParameters EMPTY =
-        new BossPhaseParameters();
+    // ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã‚’æŒãŸãªã„ãƒ•ã‚§ãƒ¼ã‚ºã®èª­ã¿å–ã‚Šå°‚ç”¨ãƒ‡ãƒ¼ã‚¿
+    private static readonly BossPhaseParameters EMPTY = new BossPhaseParameters();
 
-    // “ËiUŒ‚ƒpƒ‰ƒ[ƒ^
-    private readonly S1BossChargeAttackParameters
-        m_chargeAttackParameters;
+    // ãƒ‡ãƒ¼ã‚¿å‹ã”ã¨ã®å‚ç…§ï¼ˆç”Ÿæˆæ™‚ã®ã¿ç™»éŒ²ï¼‰
+    private readonly Dictionary<Type, object> m_values = new();
 
-    // ˜A‘±“ËiUŒ‚ƒpƒ‰ƒ[ƒ^
-    private readonly S1P3BossSequentialChargeAttackParameters
-        m_sequentialChargeAttackParameters;
-
-    /// <summary>
-    /// ‹ó‚ÌƒtƒF[ƒYƒpƒ‰ƒ[ƒ^‚ğæ“¾‚µ‚Ü‚·B
-    /// </summary>
+    /// <summary>ç©ºã®ãƒ•ã‚§ãƒ¼ã‚ºãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã‚’å–å¾—ã—ã¾ã™ã€‚</summary>
     public static BossPhaseParameters Empty => EMPTY;
 
-    /// <summary>
-    /// “ËiUŒ‚ƒpƒ‰ƒ[ƒ^‚ğæ“¾‚µ‚Ü‚·B
-    /// </summary>
+    /// <summary>æ—¢å­˜ãƒœã‚¹1ã®çªé€²ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã§ã™ã€‚æ–°è¦ã‚³ãƒ¼ãƒ‰ã¯TryGetã‚’ä½¿ç”¨ã—ã¾ã™ã€‚</summary>
     public S1BossChargeAttackParameters ChargeAttack =>
-        m_chargeAttackParameters;
+        TryGet<S1BossChargeAttackParameters>(out var value) ? value : default;
 
-    /// <summary>
-    /// ˜A‘±“ËiUŒ‚ƒpƒ‰ƒ[ƒ^‚ğæ“¾‚µ‚Ü‚·B
-    /// </summary>
+    /// <summary>æ—¢å­˜ãƒœã‚¹1ã®é€£ç¶šçªé€²ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã§ã™ã€‚</summary>
     public S1P3BossSequentialChargeAttackParameters SequentialChargeAttack =>
-        m_sequentialChargeAttackParameters;
+        TryGet<S1P3BossSequentialChargeAttackParameters>(out var value) ? value : default;
 
-    /// <summary>
-    /// ‹ó‚ÌƒtƒF[ƒYƒpƒ‰ƒ[ƒ^‚ğ¶¬‚µ‚Ü‚·B
-    /// </summary>
-    public BossPhaseParameters()
+    /// <summary>ç©ºã®ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿é›†åˆã‚’ç”Ÿæˆã—ã¾ã™ã€‚</summary>
+    public BossPhaseParameters() { }
+
+    /// <summary>å¾“æ¥ã®çªé€²ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ç”ŸæˆAPIã§ã™ã€‚</summary>
+    /// <param name="chargeAttackParameters">çªé€²ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã€‚</param>
+    public BossPhaseParameters(S1BossChargeAttackParameters chargeAttackParameters) =>
+        Register(chargeAttackParameters);
+
+    /// <summary>å¾“æ¥ã®é€£ç¶šçªé€²ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ç”ŸæˆAPIã§ã™ã€‚</summary>
+    /// <param name="sequentialChargeAttackParameters">é€£ç¶šçªé€²ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã€‚</param>
+    public BossPhaseParameters(S1P3BossSequentialChargeAttackParameters sequentialChargeAttackParameters) =>
+        Register(sequentialChargeAttackParameters);
+
+    /// <summary>ã‚¹ãƒ†ãƒ¼ã‚¸ã«ä¾å­˜ã›ãšã€ä»»æ„ã®å‹ã®ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿é›†åˆã‚’ç”Ÿæˆã—ã¾ã™ã€‚</summary>
+    /// <param name="values">å‹ã®ç•°ãªã‚‹ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã€‚nullã¯ç™»éŒ²ã—ã¾ã›ã‚“ã€‚</param>
+    /// <returns>ç”Ÿæˆã—ãŸãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿é›†åˆã€‚</returns>
+    public static BossPhaseParameters Create(params object[] values)
     {
+        var result = new BossPhaseParameters();
+        if (values != null)
+            foreach (object value in values)
+                if (value != null) result.m_values[value.GetType()] = value;
+        return result;
     }
 
-    public BossPhaseParameters(
-    S1P3BossSequentialChargeAttackParameters sequentialChargeAttackParameters)
+    /// <summary>æŒ‡å®šã—ãŸå‹ã®ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿ã‚’å–å¾—ã—ã¾ã™ã€‚</summary>
+    /// <typeparam name="T">ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿å‹ã€‚</typeparam>
+    /// <param name="value">å–å¾—ã—ãŸå€¤ã€‚</param>
+    /// <returns>trueï¼šç™»éŒ²æ¸ˆã¿ã€‚falseï¼šæœªç™»éŒ²ã€‚</returns>
+    public bool TryGet<T>(out T value)
     {
-        m_sequentialChargeAttackParameters =
-            sequentialChargeAttackParameters;
+        if (m_values.TryGetValue(typeof(T), out var stored) && stored is T typed)
+        {
+            value = typed;
+            return true;
+        }
+        value = default;
+        return false;
     }
 
-    /// <summary>
-    /// ƒtƒF[ƒYƒpƒ‰ƒ[ƒ^‚ğ¶¬‚µ‚Ü‚·B
-    /// </summary>
-    /// <param name="chargeAttackParameters">
-    /// “ËiUŒ‚ƒpƒ‰ƒ[ƒ^B
-    /// </param>
-    public BossPhaseParameters(
-        S1BossChargeAttackParameters chargeAttackParameters)
+    /// <summary>æ—¢å­˜ã‚³ãƒ³ã‚¹ãƒˆãƒ©ã‚¯ã‚¿ç”¨ã«å®£è¨€å‹ã§ç™»éŒ²ã—ã¾ã™ã€‚</summary>
+    private void Register<T>(T value)
     {
-        m_chargeAttackParameters =
-            chargeAttackParameters;
+        if (value is not null) m_values[typeof(T)] = value;
     }
 }
