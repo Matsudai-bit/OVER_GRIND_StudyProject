@@ -9,15 +9,23 @@ using Tone = OverGrind.EditorUI.EditorUi.Tone;
 [CustomEditor(typeof(S2P2BossGroundParameterAsset))]
 public sealed class S2P2BossGroundParameterEditor : Editor
 {
+    // 地上行動設定のタブ表示名。
     private static readonly string[] TABS = { "共通", "旋回", "接近", "踏みつけ", "ヘルプ" };
+    // アニメーション区間の表示ラベル。
     private static readonly string[] PHASES = { "開始 · 0", "反復 · 1", "終了 · 2" };
+    // 現在の設定タブ。
     private int m_tab;
+    // 選択中の弱点破壊数。
     private int m_broken;
+    // 選択中の踏みつけ脚。
     private int m_leg;
 
+    /// <summary>地上行動の設定タブと検証結果を表示します。</summary>
     public override void OnInspectorGUI()
     {
         serializedObject.Update();
+
+        // 現在の設定と操作用コントロールを描画します。
         EditorUi.Title("P2 地上行動", "クリップ単位で移動・回転・速度を調整します。");
         m_tab = GUILayout.Toolbar(m_tab, TABS);
         switch (m_tab)
@@ -32,14 +40,18 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         DrawValidation();
     }
 
+    /// <summary>Animator共通設定と物理・NavMesh設定を描画します。</summary>
     private void DrawCommon()
     {
+        // 「Animator」の設定項目を描画します。
         using (EditorUi.Card("Animator", Tone.BASIC))
         {
             EditorUi.Property(serializedObject, "m_phaseParameter", "PhaseのInt名");
             EditorUi.Number(serializedObject.FindProperty("m_segmentWatchdog"), "異常時上限 (s)", 0.1f);
             EditorUi.Note("通常の終了判定にはAnimatorの再生時刻を使用します。");
         }
+
+        // 「NavMesh / 物理終端」の設定項目を描画します。
         using (EditorUi.Card("NavMesh / 物理終端", Tone.REFERENCE))
         {
             EditorUi.Property(serializedObject, "m_preflightSamples", "予測分割数");
@@ -48,6 +60,7 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         }
     }
 
+    /// <summary>左右旋回のクリップと回転量関連設定を描画します。</summary>
     private void DrawTurn()
     {
         using (EditorUi.Card("方向転換", Tone.BASIC))
@@ -62,6 +75,7 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         }
     }
 
+    /// <summary>弱点破壊本数別の接近設定を描画します。</summary>
     private void DrawApproach()
     {
         using (EditorUi.Card("踏みつけ接近", Tone.DETAIL))
@@ -73,6 +87,7 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         }
     }
 
+    /// <summary>左右前脚の踏みつけ設定を描画します。</summary>
     private void DrawStomp()
     {
         using (EditorUi.Card("左右の踏みつけ", Tone.REFERENCE))
@@ -83,20 +98,28 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         }
     }
 
+    /// <summary>モーションセットの速度倍率と3区間を描画します。</summary>
+    /// <param name="property">モーションセットのSerializedProperty。</param>
     private static void DrawSet(SerializedProperty property)
     {
+        // 現在の設定と操作用コントロールを描画します。
         EditorGUILayout.PropertyField(property.FindPropertyRelative("m_speedMultiplier"), new GUIContent("全区間の速度倍率"));
         DrawSegment(property.FindPropertyRelative("m_start"), PHASES[0]);
         DrawSegment(property.FindPropertyRelative("m_loop"), PHASES[1]);
         DrawSegment(property.FindPropertyRelative("m_end"), PHASES[2]);
     }
 
+    /// <summary>区間のアニメーション、変位、曲線設定を描画します。</summary>
+    /// <param name="segment">区間データのSerializedProperty。</param>
+    /// <param name="label">Inspectorやグラフ上の項目表示名。</param>
     private static void DrawSegment(SerializedProperty segment, string label)
     {
+        // 区間ごとに折りたたみできるInspectorを表示します。
         segment.isExpanded = EditorGUILayout.Foldout(segment.isExpanded, label, true);
         if (!segment.isExpanded) return;
         using (new EditorGUI.IndentLevelScope())
         {
+            // アニメーションと移動・回転カーブの設定をまとめて編集します。
             DrawField(segment, "m_statePath", "Animator State フルパス");
             DrawField(segment, "m_speed", "区間速度倍率");
             DrawField(segment, "m_curve", "位置・回転曲線");
@@ -104,6 +127,8 @@ public sealed class S2P2BossGroundParameterEditor : Editor
             DrawField(segment, "m_euler", "回転量 XYZ (°)");
             DrawField(segment, "m_positionExcursionScale", "位置往復変位倍率");
             DrawField(segment, "m_rotationExcursionScale", "回転往復変位倍率");
+
+            // カーブの参照変位を必要に応じて区間の移動量・回転量へコピーします。
             var curve = segment.FindPropertyRelative("m_curve").objectReferenceValue as MotionCurveAsset;
             using (new EditorGUI.DisabledScope(curve == null))
             {
@@ -116,9 +141,14 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         }
     }
 
+    /// <summary>子プロパティを指定したラベルで描画します。</summary>
+    /// <param name="parent">表示する子項目を持つSerializedProperty。</param>
+    /// <param name="name">対象のプロパティ名。</param>
+    /// <param name="label">Inspectorやグラフ上の項目表示名。</param>
     private static void DrawField(SerializedProperty parent, string name, string label) =>
         EditorGUILayout.PropertyField(parent.FindPropertyRelative(name), new GUIContent(label));
 
+    /// <summary>地上行動の各区間を検証し不足項目を集約して表示します。</summary>
     private void DrawValidation()
     {
         var asset = (S2P2BossGroundParameterAsset)target;
@@ -130,10 +160,13 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         for (int i = 0; i < 4; ++i) ValidateSet(asset.GetApproach(i), $"破壊{i}本移動", true, errors);
         ValidateSet(asset.GetStomp(S2P2WeakCableId.FL), "左踏みつけ", false, errors);
         ValidateSet(asset.GetStomp(S2P2WeakCableId.FR), "右踏みつけ", false, errors);
+
+        // 必要な参照と処理条件を確認します。
         if (errors.Count == 0) EditorUi.Status("全区間の必須データ設定済み（Animator/Sceneの実接続は別途確認）", Tone.SUCCESS);
         else
         {
             EditorUi.Status($"未設定・無効な区間 {errors.Count} 件", Tone.WARNING);
+
             // 大量の警告は下部の折りたたみで確認できます。
             m_showErrors = EditorGUILayout.Foldout(m_showErrors, "設定不足の詳細", true);
             if (m_showErrors)
@@ -141,10 +174,17 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         }
     }
 
+    // 検証エラーの表示状態。
     private bool m_showErrors;
 
+    /// <summary>モーションセットの有効性と各区間の設定を検証します。</summary>
+    /// <param name="set">検証するモーションセット。</param>
+    /// <param name="label">Inspectorやグラフ上の項目表示名。</param>
+    /// <param name="requireCurve">MotionCurveの登録を必須とするか。</param>
+    /// <param name="errors">検証中に見つけたエラーを追加する一覧。</param>
     private static void ValidateSet(S2P2GroundMotionSet set, string label, bool requireCurve, List<string> errors)
     {
+        // 必要な参照と処理条件を確認します。
         if (set == null) { errors.Add(label + ": 未設定"); return; }
         if (!MotionCurveAxis.IsFinite(set.SpeedMultiplier) || set.SpeedMultiplier <= 0f)
             errors.Add(label + ": 速度倍率が無効");
@@ -153,14 +193,22 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         Validate(set.End, label + " / 終了", requireCurve, errors);
     }
 
+    /// <summary>指定区間の設定有無とデータの有効性を検証します。</summary>
+    /// <param name="segment">再生・検証対象のアニメーション区間設定。</param>
+    /// <param name="label">Inspectorやグラフ上の項目表示名。</param>
+    /// <param name="requireCurve">MotionCurveの登録を必須とするか。</param>
+    /// <param name="errors">検証中に見つけたエラーを追加する一覧。</param>
     private static void Validate(S2P2GroundMotionSegment segment, string label, bool requireCurve, List<string> errors)
     {
+        // 必要な参照と処理条件を確認します。
         if (segment == null) { errors.Add(label + ": 未設定"); return; }
         if (!segment.TryValidate(segment.Euler, requireCurve, out string error)) errors.Add(label + ": " + error);
     }
 
+    /// <summary>地上行動パラメータの設定手順と調整時の注意を描画します。</summary>
     private static void DrawHelp()
     {
+        // 現在の設定と操作用コントロールを描画します。
         EditorUi.ManualSection("設定手順", Tone.BASIC,
             "Phase2RootにGroundReferencesを追加してこのAssetを登録します。",
             "AnimatorにInt Phaseを作成し、各区間のStateフルパスを登録します。",

@@ -11,19 +11,30 @@ public sealed class BossAttackSettingsEditor : Editor
 {
     // 作業中の検索と説明表示（Assetには保存しません）
     private string m_filter = "";
+    // 設定ガイドの表示状態。
     private bool m_showManual;
+    // 検証結果の表示状態。
     private bool m_showValidation;
+    // 検証対象のボスコントローラ。
     private RuntimeAnimatorController m_controller;
 
     /// <summary>攻撃種類・ID・Animator Triggerを用途別に編集します。</summary>
     public override void OnInspectorGUI()
     {
         serializedObject.Update();
+
+        // 現在の設定と操作用コントロールを描画します。
         DrawScript(serializedObject);
+
+        // 処理対象の参照を取得します。
         var list = serializedObject.FindProperty(ATTACK_SETTINGS);
+
+        // 必要な参照と処理条件を確認します。
         if (list == null) { DrawDefaultInspector(); return; }
 
         var settings = (BossAttackSettingsBase)target;
+
+        // 現在の設定と操作用コントロールを描画します。
         EditorUi.Title("攻撃設定", "攻撃種類とAttackIdentifierを関連付けます。");
         if (!settings.RequiresAnimationTrigger)
             EditorUi.Note("AnimatorはState側が管理します。Triggerは未設定で構いません。");
@@ -67,10 +78,16 @@ public sealed class BossAttackSettingsEditor : Editor
     }
 
     /// <summary>攻撃の種類・ID・Trigger設定を分類します。</summary>
+    /// <param name="element">描画・初期化するリストの要素。</param>
+    /// <param name="requiresTrigger">攻撃設定でAnimator Triggerを必須とするか。</param>
+    /// <param name="triggers">Animatorで利用可能なTrigger名の集合。</param>
     private static void DrawAttack(SerializedProperty element, bool requiresTrigger, HashSet<string> triggers)
     {
+        // 「攻撃種類」の設定項目を描画します。
         using (EditorUi.Card("攻撃種類", EditorUi.Tone.BASIC))
             DrawField(element.FindPropertyRelative(ATTACK_TYPE), "種類");
+
+        // 「AttackIdentifier」の設定項目を描画します。
         using (EditorUi.Card("AttackIdentifier", EditorUi.Tone.REFERENCE))
             DrawField(element.FindPropertyRelative(ATTACK_ID), "攻撃ID", typeof(AttackIdentifier));
         using (EditorUi.Card(requiresTrigger ? "Animator Trigger" : "Animator Trigger（任意）", EditorUi.Tone.DETAIL))
@@ -88,6 +105,8 @@ public sealed class BossAttackSettingsEditor : Editor
         }
     }
 
+    /// <summary>追加直後の攻撃設定要素を初期値へ戻します。</summary>
+    /// <param name="element">描画・初期化するリストの要素。</param>
     private static void Initialize(SerializedProperty element)
     {
         ResetEnum(element, ATTACK_TYPE);
@@ -96,15 +115,21 @@ public sealed class BossAttackSettingsEditor : Editor
     }
 
     /// <summary>Override Controllerも元ControllerのTrigger一覧を取得します。</summary>
+    /// <param name="controller">StateやTriggerを取得するAnimator Controller。</param>
+    /// <returns>ControllerのTrigger名の集合。取得できなければnull。</returns>
     private static HashSet<string> GetTriggers(RuntimeAnimatorController controller)
     {
         var visited = new HashSet<RuntimeAnimatorController>();
         while (controller is AnimatorOverrideController overridden && visited.Add(controller))
             controller = overridden.runtimeAnimatorController;
+
+        // 必要な参照と処理条件を確認します。
         if (!(controller is AnimatorController animatorController)) return null;
         var triggers = new HashSet<string>();
         foreach (var parameter in animatorController.parameters)
             if (parameter.type == AnimatorControllerParameterType.Trigger) triggers.Add(parameter.name);
+
+        // 処理結果を呼び出し元へ返します。
         return triggers;
     }
 }

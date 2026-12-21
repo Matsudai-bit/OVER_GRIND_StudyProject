@@ -16,10 +16,17 @@ public sealed class AttackDamageParameterAssetEditor : Editor
     public override void OnInspectorGUI()
     {
         serializedObject.Update();
+
+        // 現在の設定と操作用コントロールを描画します。
         DrawScript(serializedObject);
+
+        // 処理対象の参照を取得します。
         var parameters = serializedObject.FindProperty(PARAMETERS);
+
+        // 必要な参照と処理条件を確認します。
         if (parameters == null) { DrawDefaultInspector(); return; }
 
+        // 現在の設定と操作用コントロールを描画します。
         EditorUi.Title("攻撃ダメージ設定", "攻撃IDとHitbox IDごとにダメージを指定します。");
         m_showValidation = EditorGUILayout.Foldout(m_showValidation, $"攻撃 {parameters.arraySize}件・検証詳細", true);
         BossAttackSettingsEditorValidator.ValidateDamage(parameters).Draw(m_showValidation);
@@ -49,11 +56,15 @@ public sealed class AttackDamageParameterAssetEditor : Editor
         }
     }
 
+    /// <summary>攻撃IDと判定ごとのダメージ設定を描画します。</summary>
+    /// <param name="attack">描画する攻撃設定のSerializedProperty。</param>
     private static void DrawAttack(SerializedProperty attack)
     {
+        // 「AttackIdentifier」の設定項目を描画します。
         using (EditorUi.Card("AttackIdentifier", EditorUi.Tone.REFERENCE))
             DrawField(attack.FindPropertyRelative(ATTACK_ID), "攻撃ID", typeof(AttackIdentifier));
 
+        // 現在の設定と操作用コントロールを描画します。
         DrawList(attack.FindPropertyRelative(DAMAGES), "＋ Hitbox別ダメージを追加", EditorUi.Tone.DETAIL,
             p => GetEnumName(p.FindPropertyRelative(HITBOX_ID)) + " / " + p.FindPropertyRelative(DAMAGE).intValue + " Damage",
             p =>
@@ -68,6 +79,8 @@ public sealed class AttackDamageParameterAssetEditor : Editor
             });
     }
 
+    /// <summary>追加された攻撃設定のIDとダメージ一覧を初期化します。</summary>
+    /// <param name="attack">初期化する攻撃設定のSerializedProperty。</param>
     private static void InitializeAttack(SerializedProperty attack)
     {
         ResetObject(attack, ATTACK_ID);

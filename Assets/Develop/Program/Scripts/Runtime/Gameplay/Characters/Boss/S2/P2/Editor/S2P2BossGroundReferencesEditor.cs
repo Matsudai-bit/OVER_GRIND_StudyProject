@@ -7,11 +7,17 @@ using Tone = OverGrind.EditorUI.EditorUi.Tone;
 [CustomEditor(typeof(S2P2BossGroundReferences))]
 public sealed class S2P2BossGroundReferencesEditor : Editor
 {
+    // 操作ガイドの開閉状態。
     private bool m_help;
+    /// <summary>地上行動の必須参照、実行中の履歴、設定手順を表示します。</summary>
     public override void OnInspectorGUI()
     {
         serializedObject.Update();
+
+        // 現在の設定と操作用コントロールを描画します。
         EditorUi.Title("P2 地上行動参照", "Phase2Rootに登録する追加コンポーネントです。");
+
+        // 「必須設定」の設定項目を描画します。
         using (EditorUi.Card("必須設定", Tone.REFERENCE))
         {
             EditorUi.Property(serializedObject, "m_parameters", "地上行動パラメータ");
@@ -20,6 +26,8 @@ public sealed class S2P2BossGroundReferencesEditor : Editor
         }
         serializedObject.ApplyModifiedProperties();
         var refs = (S2P2BossGroundReferences)target;
+
+        // 必要な参照と処理条件を確認します。
         if (refs.Parameters == null || refs.StompWavePrefab == null || refs.EventReceiver == null)
             EditorUi.Status("必須参照が未設定です。", Tone.WARNING);
         else if (!refs.StompWavePrefab.TryValidate(out string error))

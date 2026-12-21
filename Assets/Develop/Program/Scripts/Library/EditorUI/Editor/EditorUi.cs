@@ -7,14 +7,21 @@ namespace OverGrind.EditorUI
     /// <summary>Editorツール共通のテーマ対応レイアウトと状態表示を提供します。</summary>
     public static class EditorUi
     {
+        /// <summary>Editor表示に使用する配色の役割。</summary>
         public enum Tone { BASIC, REFERENCE, DETAIL, SUCCESS, WARNING, ERROR, NEUTRAL }
 
+        // カード見出しの高さ。
         private const float HEADER_HEIGHT = 26f;
+        // 見出しアクセントの幅。
         private const float ACCENT_WIDTH = 4f;
+        // 見出しの描画スタイルキャッシュ。
         private static GUIStyle m_headerStyle;
+        // タイトルの描画スタイルキャッシュ。
         private static GUIStyle m_titleStyle;
 
         /// <summary>カテゴリに対応するテーマ別アクセントを取得します。</summary>
+        /// <param name="tone">用途に応じたEditorの配色種別。</param>
+        /// <returns>指定した配色種別のアクセント色。</returns>
         public static Color Accent(Tone tone)
         {
             bool dark = EditorGUIUtility.isProSkin;
@@ -31,6 +38,8 @@ namespace OverGrind.EditorUI
         }
 
         /// <summary>XYZ軸専用の色です。状態の色とは用途を分離します。</summary>
+        /// <param name="axis">軸番号（XYZまたは6軸のインデックス）。</param>
+        /// <returns>指定軸に対応したテーマ別の色。</returns>
         public static Color AxisColor(int axis)
         {
             bool dark = EditorGUIUtility.isProSkin;
@@ -43,18 +52,26 @@ namespace OverGrind.EditorUI
         }
 
         /// <summary>タイトルと用途を描画します。</summary>
+        /// <param name="title">見出しの表示文字列。</param>
+        /// <param name="subtitle">補足説明の表示文字列。</param>
         public static void Title(string title, string subtitle)
         {
+            // 必要な参照と処理条件を確認します。
             if (m_titleStyle == null)
                 m_titleStyle = new GUIStyle(EditorStyles.boldLabel) { fontSize = 17, wordWrap = true };
+
+            // 現在の設定と操作用コントロールを描画します。
             GUILayout.Label(title, m_titleStyle);
             if (!string.IsNullOrEmpty(subtitle)) Note(subtitle);
             EditorGUILayout.Space(3f);
         }
 
         /// <summary>色帯とラベルを持つグループ見出しを描画します。</summary>
+        /// <param name="title">見出しの表示文字列。</param>
+        /// <param name="tone">用途に応じたEditorの配色種別。</param>
         public static void Header(string title, Tone tone)
         {
+            // 必要な参照と処理条件を確認します。
             if (m_headerStyle == null)
                 m_headerStyle = new GUIStyle(EditorStyles.boldLabel) { alignment = TextAnchor.MiddleLeft };
             Rect rect = GUILayoutUtility.GetRect(1f, HEADER_HEIGHT, GUILayout.ExpandWidth(true));
@@ -66,10 +83,15 @@ namespace OverGrind.EditorUI
                 EditorGUI.DrawRect(rect, background);
                 EditorGUI.DrawRect(new Rect(rect.x, rect.y, ACCENT_WIDTH, rect.height), tint);
             }
+
+            // 現在の設定と操作用コントロールを描画します。
             GUI.Label(new Rect(rect.x + 10f, rect.y, Mathf.Max(0f, rect.width - 14f), rect.height), title, m_headerStyle);
         }
 
         /// <summary>カードの描画スコープを開始します。usingで閉じます。</summary>
+        /// <param name="title">見出しの表示文字列。</param>
+        /// <param name="tone">用途に応じたEditorの配色種別。</param>
+        /// <returns>usingで描画領域を閉じるためのスコープ。</returns>
         public static IDisposable Card(string title, Tone tone)
         {
             return new CardScope(title, tone);
@@ -77,15 +99,21 @@ namespace OverGrind.EditorUI
 
         private sealed class CardScope : IDisposable
         {
+            /// <summary>色分けされたカードの描画領域を開始します。</summary>
+            /// <param name="title">見出しの表示文字列。</param>
+            /// <param name="tone">用途に応じたEditorの配色種別。</param>
             public CardScope(string title, Tone tone)
             {
+                // 現在の設定と操作用コントロールを描画します。
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 Header(title, tone);
                 EditorGUILayout.Space(3f);
             }
 
+            /// <summary>カードの描画領域を閉じて余白を調整します。</summary>
             public void Dispose()
             {
+                // 現在の設定と操作用コントロールを描画します。
                 EditorGUILayout.Space(3f);
                 EditorGUILayout.EndVertical();
                 EditorGUILayout.Space(4f);
@@ -93,9 +121,14 @@ namespace OverGrind.EditorUI
         }
 
         /// <summary>補足説明を折り返して表示します。</summary>
+        /// <param name="text">表示する文字列。</param>
         public static void Note(string text) => EditorGUILayout.LabelField(text, EditorStyles.wordWrappedMiniLabel);
 
         /// <summary>カテゴリ色付きの操作ボタンを描画します。無効状態はUnity標準に従います。</summary>
+        /// <param name="title">見出しの表示文字列。</param>
+        /// <param name="tone">用途に応じたEditorの配色種別。</param>
+        /// <param name="options">ボタンのレイアウト指定。</param>
+        /// <returns>true：ボタンが押されました。false：押されていません。</returns>
         public static bool Button(string title, Tone tone, params GUILayoutOption[] options)
         {
             Color previous = GUI.backgroundColor;
@@ -108,6 +141,8 @@ namespace OverGrind.EditorUI
         }
 
         /// <summary>色とテキストの両方で状態を表示します。</summary>
+        /// <param name="text">表示する文字列。</param>
+        /// <param name="tone">用途に応じたEditorの配色種別。</param>
         public static void Status(string text, Tone tone)
         {
             MessageType type = tone == Tone.ERROR ? MessageType.Error :
@@ -121,20 +156,38 @@ namespace OverGrind.EditorUI
         }
 
         /// <summary>SerializedPropertyを日本語ラベルと説明付きで描画します。</summary>
+        /// <param name="source">読み込み・複製元の対象。</param>
+        /// <param name="name">対象のプロパティ名。</param>
+        /// <param name="label">Inspectorやグラフ上の項目表示名。</param>
+        /// <param name="tooltip">項目の補足説明。</param>
+        /// <param name="children">子プロパティを含めて描画するか。</param>
         public static void Property(SerializedObject source, string name, string label, string tooltip = "", bool children = false)
         {
+            // 処理対象の参照を取得します。
             var property = source.FindProperty(name);
+
+            // 必要な参照と処理条件を確認します。
             if (property == null) { EditorGUILayout.HelpBox("設定項目が見つかりません: " + name, MessageType.Error); return; }
+
+            // 現在の設定と操作用コントロールを描画します。
             EditorGUILayout.PropertyField(property, new GUIContent(label, tooltip), children);
         }
 
         /// <summary>確率を百分率の入力欄として編集します。保持値は0～1です。</summary>
+        /// <param name="property">編集・参照対象のシリアライズプロパティ。</param>
+        /// <param name="label">Inspectorやグラフ上の項目表示名。</param>
+        /// <param name="tooltip">項目の補足説明。</param>
         public static void Percent(SerializedProperty property, string label, string tooltip = "")
         {
+            // 必要な参照と処理条件を確認します。
             if (property == null) return;
+
+            // 現在の設定と操作用コントロールを描画します。
             EditorGUI.BeginChangeCheck();
             float stored = property.floatValue;
             bool valid = !float.IsNaN(stored) && !float.IsInfinity(stored) && stored >= 0f && stored <= 1f;
+
+            // 以降の処理に必要な値を計算します。
             float value = EditorGUILayout.Slider(new GUIContent(label + " (%)", tooltip),
                 valid ? stored * 100f : 0f, 0f, 100f);
             if (EditorGUI.EndChangeCheck()) property.floatValue = Mathf.Clamp01(value * .01f);
@@ -142,10 +195,17 @@ namespace OverGrind.EditorUI
         }
 
         /// <summary>数値を単位付きで編集し、無効な既存値を明示します。</summary>
+        /// <param name="property">編集・参照対象のシリアライズプロパティ。</param>
+        /// <param name="label">Inspectorやグラフ上の項目表示名。</param>
+        /// <param name="min">設定または描画範囲の下限。</param>
+        /// <param name="max">設定または描画範囲の上限。</param>
         public static void Number(SerializedProperty property, string label, float min, float max = float.MaxValue)
         {
+            // 必要な参照と処理条件を確認します。
             if (property == null) return;
             float stored = property.floatValue;
+
+            // 現在の設定と操作用コントロールを描画します。
             EditorGUI.BeginChangeCheck();
             float value = EditorGUILayout.DelayedFloatField(label, stored);
             if (EditorGUI.EndChangeCheck() && !float.IsNaN(value) && !float.IsInfinity(value))
@@ -156,8 +216,12 @@ namespace OverGrind.EditorUI
         }
 
         /// <summary>比率を色付きバーと凡例で表示します。</summary>
+        /// <param name="labels">各項目の表示名の一覧。</param>
+        /// <param name="values">各項目に対応する値の一覧。</param>
+        /// <param name="tones">項目ごとに使用する配色種別の一覧。</param>
         public static void Distribution(string[] labels, float[] values, Tone[] tones)
         {
+            // 必要な参照と処理条件を確認します。
             if (labels == null || values == null || tones == null ||
                 labels.Length != values.Length || labels.Length != tones.Length) return;
             Rect bar = GUILayoutUtility.GetRect(1f, 15f, GUILayout.ExpandWidth(true));
@@ -183,6 +247,9 @@ namespace OverGrind.EditorUI
         }
 
         /// <summary>ツール内マニュアルの分類された手順カードを表示します。</summary>
+        /// <param name="title">見出しの表示文字列。</param>
+        /// <param name="tone">用途に応じたEditorの配色種別。</param>
+        /// <param name="steps">操作手順の説明文一覧。</param>
         public static void ManualSection(string title, Tone tone, params string[] steps)
         {
             using (Card(title, tone))

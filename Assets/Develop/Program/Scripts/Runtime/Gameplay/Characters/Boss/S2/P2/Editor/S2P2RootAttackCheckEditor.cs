@@ -11,23 +11,31 @@ using Object = UnityEngine.Object;
 /// <summary>ボス2のRoot・攻撃設定の契約を保存済みAssetに触れずに確認します。</summary>
 public static class S2P2RootAttackCheckEditor
 {
+    // Editorでのメニュー登録先。
     private const string MENU = "Tools/OVER GRIND/Boss2/P2/Run Root Attack Checks";
 
+    /// <summary>BossRootと攻撃設定チェックのレポートウィンドウを開きます。</summary>
     [MenuItem(MENU)]
     private static void RunChecks()
     {
         EditorCheckReportEditor.Open("Boss2 Root / Attack Checks", Collect);
     }
 
+    /// <summary>Play Mode外でチェックを実行できるか確認します。</summary>
+    /// <returns>true：Play Modeへの移行中でも実行中でもありません。false：実行を許可しない状態です。</returns>
     [MenuItem(MENU, true)]
     private static bool CanRunChecks() => !EditorApplication.isPlayingOrWillChangePlaymode;
 
+    /// <summary>各検証項目を実行し個別の結果を収集します。</summary>
+    /// <returns>実行した各検証の結果一覧。</returns>
     private static List<EditorCheckReportEditor.Result> Collect()
     {
         var results = new List<EditorCheckReportEditor.Result>();
         EditorCheckReportEditor.Check(results, "型別フェーズパラメータ", CheckParameters);
         EditorCheckReportEditor.Check(results, "S1/S2 Trigger契約", CheckTriggerContract);
         EditorCheckReportEditor.Check(results, "本体攻撃のダメージ照合", CheckGroups);
+
+        // 処理結果を呼び出し元へ返します。
         return results;
     }
 
@@ -76,9 +84,15 @@ public static class S2P2RootAttackCheckEditor
         }
     }
 
+    /// <summary>検証用コンポーネントに攻撃識別子とTriggerを設定します。</summary>
+    /// <param name="settings">検証用の攻撃設定コンポーネント。</param>
+    /// <param name="attack">検証用の攻撃識別子。</param>
+    /// <param name="trigger">設定するAnimator Trigger名。</param>
     private static void SetAttack(Component settings, AttackIdentifier attack, string trigger)
     {
         using var serialized = new SerializedObject(settings);
+
+        // 処理対象の参照を取得します。
         var list = serialized.FindProperty("m_attackSettings");
         Require(list != null, "既存SerializedFieldを取得");
         list.arraySize = 1;
@@ -149,6 +163,9 @@ public static class S2P2RootAttackCheckEditor
     }
 
     /// <summary>一時オブジェクトにだけ値を設定します。基底ジェネリック型のフィールドも検索します。</summary>
+    /// <param name="target">設定を書き込む検証用オブジェクト。</param>
+    /// <param name="name">設定するフィールド名。</param>
+    /// <param name="value">フィールドに設定する値。</param>
     private static void SetField(object target, string name, object value)
     {
         for (Type type = target.GetType(); type != null; type = type.BaseType)
@@ -161,6 +178,9 @@ public static class S2P2RootAttackCheckEditor
         throw new InvalidOperationException("テスト対象の設定項目がありません: " + name);
     }
 
+    /// <summary>検証条件が満たされない場合に例外を送出します。</summary>
+    /// <param name="condition">検証する条件。</param>
+    /// <param name="message">表示・記録するメッセージ。</param>
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
