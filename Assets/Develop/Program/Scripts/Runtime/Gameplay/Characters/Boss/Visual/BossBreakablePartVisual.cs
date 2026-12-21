@@ -23,6 +23,20 @@ public sealed class BossBreakablePartVisual :
         DIRECT = 1
     }
 
+    /// <summary>
+    /// 被弾時の見た目を変更する方式です。
+    /// </summary>
+    public enum DamageFeedbackMode
+    {
+        // 既存設定を維持するため、Emissive方式を既定値にします。
+        [InspectorName("Emissive変更")]
+        EMISSIVE = 0,
+
+        // 指定したMaterialへ一定時間だけ変更します。
+        [InspectorName("Material切り替え")]
+        MATERIAL_SWAP = 1
+    }
+
     [Header("破壊演出")]
     [SerializeField, Header("生成座標")]
     private Transform spawnTransform;
@@ -72,7 +86,7 @@ public sealed class BossBreakablePartVisual :
 
     [Header("Material")]
 
-    // Emissiveを操作するMaterial Slot
+    // 被弾演出と破壊時Emissiveの変更対象となるMaterial Slot
     [SerializeField, Min(0)]
     private int m_materialSlotIndex;
 
@@ -86,10 +100,24 @@ public sealed class BossBreakablePartVisual :
     private float m_brokenEmissiveValue =
         0.0f;
 
-    // 被弾演出パラメータ
-    [SerializeField, Header("被弾演出")]
+    [Header("被弾演出")]
+
+    // 被弾時の表示変更方式
+    [SerializeField]
+    private DamageFeedbackMode m_damageFeedbackMode = DamageFeedbackMode.EMISSIVE;
+
+    // Emissive方式で使用する被弾演出パラメータ
+    [SerializeField]
     private BossBreakablePartFeedbackParameterAsset
         m_feedbackParameter;
+
+    // Material切り替え方式で一時的に適用するMaterial
+    [SerializeField]
+    private Material m_damageFeedbackMaterial;
+
+    // Material切り替えを維持する時間（ゲーム内秒）
+    [SerializeField, Min(0.0f)]
+    private float m_materialFeedbackDuration = 0.5f;
 
     // 通常時のRenderer
     private Renderer m_normalRenderer;
@@ -113,6 +141,22 @@ public sealed class BossBreakablePartVisual :
     // Emissive制御が使用可能か
     private bool m_canControlEmissive;
 
+    // Emissiveによる被弾演出が再生中か
+    private bool m_isEmissiveFeedbackActive;
+
+    // Material切り替え開始時に確保したRendererとSlot
+    private Renderer m_materialFeedbackRenderer;
+    private int m_materialFeedbackSlotIndex;
+
+    // 被弾前に対象Slotへ設定されていたMaterial
+    private Material m_originalFeedbackMaterial;
+
+    // この演出が対象Slotへ設定したMaterial
+    private Material m_appliedFeedbackMaterial;
+
+    // 自身がMaterialを一時的に切り替えているか
+    private bool m_isMaterialFeedbackActive;
+
     /// <summary>
     /// 被弾演出が終了したときに通知されます。
     /// </summary>
@@ -123,36 +167,103 @@ public sealed class BossBreakablePartVisual :
     /// </summary>
     private void Awake()
     {
+        // Registry・直接指定のどちらからでもRendererを解決します。
         InitializeMeshReferences();
 
-        InitializeEmissive();
+        // 被弾演出または破壊時にEmissiveを操作する場合のみ初期化します。
+        if (m_damageFeedbackMode == DamageFeedbackMode.EMISSIVE ||
+            HasBrokenVisualAction(BossBreakablePartBrokenVisualAction.APPLY_BROKEN_EMISSIVE))
+        {
+            InitializeEmissive();
+        }
 
+        // 通常・破壊後の初期表示を設定します。
         InitializeVisualState();
     }
 
     /// <summary>
-    /// 被弾演出を最初から再生します。
+    /// 無効化時に一時的なMaterialやEmissiveの変更を解除します。
+    /// </summary>
+    private void OnDisable()
+    {
+        StopDamageFeedback();
+    }
+
+    /// <summary>
+    /// 設定された方式で被弾演出を最初から再生します。
     /// </summary>
     public void PlayDamageFeedback()
     {
-        if (m_feedbackCoroutine != null)
-        {
-            StopCoroutine(
-                m_feedbackCoroutine);
+        // 再被弾時は前回演出の表示を戻してから再生し直します。
+        StopDamageFeedback();
 
-            m_feedbackCoroutine =
-                null;
+        // 非アクティブ時にCoroutineを開始せず、破壊待ちを残さないようにします。
+        if (!isActiveAndEnabled)
+        {
+            FeedbackCompleted?.Invoke();
+            return;
         }
 
-        /*
-         * 再被弾時は一度通常値へ戻し、
-         * 最初から被弾演出を再生します。
-         */
-        RestoreEmissive();
+        // 選択された方式の演出のみを実行します。
+        switch (m_damageFeedbackMode)
+        {
+            case DamageFeedbackMode.EMISSIVE:
+                PlayEmissiveFeedback();
+                break;
 
-        m_feedbackCoroutine =
-            StartCoroutine(
-                DamageFeedbackCoroutine());
+            case DamageFeedbackMode.MATERIAL_SWAP:
+                PlayMaterialFeedback();
+                break;
+
+            default:
+                Debug.LogError(
+                    $"[{nameof(BossBreakablePartVisual)}] 未対応の被弾演出方式です: {m_damageFeedbackMode}",
+                    this);
+
+                // 設定不備でも部位の破壊処理が進められるようにします。
+                FeedbackCompleted?.Invoke();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Emissive方式の被弾演出を開始します。
+    /// </summary>
+    private void PlayEmissiveFeedback()
+    {
+        // 初期化後にInspectorで方式を変更した場合も参照を解決できます。
+        if (!m_canControlEmissive)
+        {
+            InitializeEmissive();
+        }
+
+        // 演出できない場合は即座に完了し、破壊待ちを残しません。
+        if (!m_canControlEmissive || m_feedbackParameter == null)
+        {
+            FeedbackCompleted?.Invoke();
+            return;
+        }
+
+        // 通常値から演出を開始します。
+        RestoreEmissive();
+        m_isEmissiveFeedbackActive = true;
+        m_feedbackCoroutine = StartCoroutine(DamageFeedbackCoroutine());
+    }
+
+    /// <summary>
+    /// 指定Materialに切り替えて被弾演出を開始します。
+    /// </summary>
+    private void PlayMaterialFeedback()
+    {
+        // 設定不備または表示時間が0の場合は、演出せずに完了します。
+        if (!TryBeginMaterialFeedback())
+        {
+            FeedbackCompleted?.Invoke();
+            return;
+        }
+
+        // Materialを指定時間だけ維持します。
+        m_feedbackCoroutine = StartCoroutine(MaterialFeedbackCoroutine(m_materialFeedbackDuration));
     }
 
     /// <summary>
@@ -160,10 +271,7 @@ public sealed class BossBreakablePartVisual :
     /// </summary>
     public void SetBrokenVisual()
     {
-        /*
-         * 被弾演出中の場合は停止して、
-         * 一度通常のEmissive値へ戻します。
-         */
+        // 一時的なMaterialまたはEmissiveを解除してから破壊時表現を適用します。
         StopDamageFeedback();
 
         if (HasBrokenVisualAction(
@@ -198,16 +306,43 @@ public sealed class BossBreakablePartVisual :
     /// </summary>
     public void StopDamageFeedback()
     {
+        // 進行中の演出を停止します。明示停止では完了通知を行いません。
         if (m_feedbackCoroutine != null)
         {
-            StopCoroutine(
-                m_feedbackCoroutine);
-
-            m_feedbackCoroutine =
-                null;
+            StopCoroutine(m_feedbackCoroutine);
+            m_feedbackCoroutine = null;
         }
 
-        RestoreEmissive();
+        // 選択方式にかかわらず、自身が変更した表示を解除します。
+        RestoreDamageFeedbackVisual();
+    }
+
+    /// <summary>
+    /// 被弾演出で一時変更した表示を通常状態へ戻します。
+    /// </summary>
+    private void RestoreDamageFeedbackVisual()
+    {
+        // Materialを切り替えていた場合は、先に元のMaterialへ戻します。
+        RestoreDamageMaterial();
+
+        // Emissive演出を実行していた場合だけ値を戻します。
+        if (m_isEmissiveFeedbackActive)
+        {
+            m_isEmissiveFeedbackActive = false;
+            RestoreEmissive();
+        }
+    }
+
+    /// <summary>
+    /// 表示を通常状態に戻して被弾演出の完了を通知します。
+    /// </summary>
+    private void CompleteDamageFeedback()
+    {
+        // 完了通知から破壊処理が呼ばれても、演出中の表示が残らないようにします。
+        m_feedbackCoroutine = null;
+        RestoreDamageFeedbackVisual();
+
+        FeedbackCompleted?.Invoke();
     }
 
     /// <summary>
@@ -451,17 +586,7 @@ public sealed class BossBreakablePartVisual :
     /// <returns>被弾演出を順番に実行するCoroutine。</returns>
     private IEnumerator DamageFeedbackCoroutine()
     {
-        if (!m_canControlEmissive ||
-            m_feedbackParameter == null)
-        {
-            FeedbackCompleted?.Invoke();
-
-            m_feedbackCoroutine =
-                null;
-
-            yield break;
-        }
-
+        // 上昇演出の到達値を計算します。
         float maxEmissive =
             m_initialEmissiveValue +
             m_feedbackParameter.EmissiveIncrease;
@@ -480,12 +605,100 @@ public sealed class BossBreakablePartVisual :
             m_feedbackParameter.FallDuration,
             m_feedbackParameter.FallCurve);
 
-        RestoreEmissive();
+        // 通常表示に戻した後、破壊可能部位へ完了を通知します。
+        CompleteDamageFeedback();
+    }
 
-        m_feedbackCoroutine =
-            null;
+    /// <summary>
+    /// 被弾前のMaterialを保持して対象Slotだけを一時的に変更します。
+    /// </summary>
+    /// <returns>
+    /// true：Materialの切り替えを開始しました。
+    /// false：参照・Slot・表示時間が無効、または表示時間が0です。
+    /// </returns>
+    private bool TryBeginMaterialFeedback()
+    {
+        // 設定不足や無効な時間を検証します。
+        if (m_normalRenderer == null || m_damageFeedbackMaterial == null ||
+            float.IsNaN(m_materialFeedbackDuration) || float.IsInfinity(m_materialFeedbackDuration) ||
+            m_materialFeedbackDuration < 0.0f)
+        {
+            Debug.LogWarning(
+                $"[{nameof(BossBreakablePartVisual)}] Material切り替えのRenderer・Material・表示時間を確認してください。",
+                this);
+            return false;
+        }
 
-        FeedbackCompleted?.Invoke();
+        if (m_materialFeedbackDuration == 0.0f)
+        {
+            return false;
+        }
+
+        // 現在のMaterial配列を取得し、変更対象Slotが有効か確認します。
+        Material[] materials = m_normalRenderer.sharedMaterials;
+        if (m_materialSlotIndex < 0 || m_materialSlotIndex >= materials.Length)
+        {
+            Debug.LogWarning(
+                $"[{nameof(BossBreakablePartVisual)}] 被弾演出のMaterial Slot Index {m_materialSlotIndex} が範囲外です。",
+                this);
+            return false;
+        }
+
+        // 元の参照を保存します。再被弾や停止時にも同じSlotを復元できます。
+        m_materialFeedbackRenderer = m_normalRenderer;
+        m_materialFeedbackSlotIndex = m_materialSlotIndex;
+        m_originalFeedbackMaterial = materials[m_materialSlotIndex];
+        m_appliedFeedbackMaterial = m_damageFeedbackMaterial;
+
+        // Material Asset自体は変更せず、Rendererの対象Slotのみ差し替えます。
+        materials[m_materialSlotIndex] = m_appliedFeedbackMaterial;
+        m_materialFeedbackRenderer.sharedMaterials = materials;
+        m_isMaterialFeedbackActive = true;
+        return true;
+    }
+
+    /// <summary>
+    /// 被弾Materialの表示時間が終了するまで待機します。
+    /// </summary>
+    /// <param name="duration">被弾Materialを表示するゲーム内秒数。</param>
+    /// <returns>Material表示時間を待機し、被弾演出を完了させるCoroutine。</returns>
+    private IEnumerator MaterialFeedbackCoroutine(float duration)
+    {
+        yield return new WaitForSeconds(duration);
+
+        CompleteDamageFeedback();
+    }
+
+    /// <summary>
+    /// 自身が差し替えたMaterial Slotを元の参照に戻します。
+    /// </summary>
+    private void RestoreDamageMaterial()
+    {
+        // 切り替えを行っていない場合は何も変更しません。
+        if (!m_isMaterialFeedbackActive)
+        {
+            return;
+        }
+
+        // 自身が設定したMaterialがまだ残っている場合だけ復元します。
+        // 他の演出が設定したMaterialや別Slotの変更を上書きしません。
+        if (m_materialFeedbackRenderer != null)
+        {
+            Material[] materials = m_materialFeedbackRenderer.sharedMaterials;
+            if (m_materialFeedbackSlotIndex >= 0 &&
+                m_materialFeedbackSlotIndex < materials.Length &&
+                materials[m_materialFeedbackSlotIndex] == m_appliedFeedbackMaterial)
+            {
+                materials[m_materialFeedbackSlotIndex] = m_originalFeedbackMaterial;
+                m_materialFeedbackRenderer.sharedMaterials = materials;
+            }
+        }
+
+        // 演出が所有していた参照を解除します。
+        m_isMaterialFeedbackActive = false;
+        m_materialFeedbackRenderer = null;
+        m_originalFeedbackMaterial = null;
+        m_appliedFeedbackMaterial = null;
     }
 
     /// <summary>

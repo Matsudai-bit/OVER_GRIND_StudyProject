@@ -21,6 +21,15 @@ public sealed class BossBreakablePartVisualEditor : Editor
     // 破壊時表現のフラグ設定
     private const string ACTIONS = "m_brokenVisualActions";
 
+    // 被弾演出・Materialの設定項目
+    private const string FEEDBACK_MODE = "m_damageFeedbackMode";
+    private const string MATERIAL_SLOT = "m_materialSlotIndex";
+    private const string FEEDBACK_PARAMETER = "m_feedbackParameter";
+    private const string FEEDBACK_MATERIAL = "m_damageFeedbackMaterial";
+    private const string MATERIAL_DURATION = "m_materialFeedbackDuration";
+    private const string EMISSIVE_PROPERTY = "m_emissivePropertyName";
+    private const string BROKEN_EMISSIVE = "m_brokenEmissiveValue";
+
     // 操作ガイドの開閉状態
     private bool m_showHelp;
 
@@ -46,11 +55,19 @@ public sealed class BossBreakablePartVisualEditor : Editor
             DrawMeshReferences();
         }
 
-        // 既存の他のシリアライズ項目を省略せず表示します。
-        using (EditorUi.Card("破壊演出・Material・被弾演出", Tone.DETAIL))
+        // 被弾演出方式と破壊時Emissiveを別々に設定できるよう表示します。
+        using (EditorUi.Card("被弾演出・Material", Tone.BASIC))
+        {
+            DrawDamageFeedback();
+        }
+
+        // その他の破壊演出パラメータを省略せず表示します。
+        using (EditorUi.Card("破壊演出", Tone.DETAIL))
         {
             DrawPropertiesExcluding(serializedObject, "m_Script", MODE,
-                REGISTRY, NORMAL_ID, BROKEN_ID, NORMAL_RENDERER, BROKEN_RENDERER, ACTIONS);
+                REGISTRY, NORMAL_ID, BROKEN_ID, NORMAL_RENDERER, BROKEN_RENDERER, ACTIONS,
+                FEEDBACK_MODE, MATERIAL_SLOT, FEEDBACK_PARAMETER, FEEDBACK_MATERIAL,
+                MATERIAL_DURATION, EMISSIVE_PROPERTY, BROKEN_EMISSIVE);
         }
 
         DrawHelp();
@@ -174,6 +191,107 @@ public sealed class BossBreakablePartVisualEditor : Editor
     }
 
     /// <summary>
+    /// 被弾演出方式に応じたMaterial設定を表示します。
+    /// </summary>
+    private void DrawDamageFeedback()
+    {
+        // 方式を選択し、両方式で共通の変更対象Slotを設定します。
+        SerializedProperty mode = serializedObject.FindProperty(FEEDBACK_MODE);
+        SerializedProperty actions = serializedObject.FindProperty(ACTIONS);
+
+        EditorGUILayout.PropertyField(mode, new GUIContent("被弾演出方式",
+            "Emissiveの増減、または指定Materialへの一時切り替えを選択します。"));
+
+        EditorUi.Property(serializedObject, MATERIAL_SLOT, "対象Material Slot Index",
+            "通常RendererのMaterials配列のインデックス（0始まり）。");
+
+        bool useBrokenEmissive = actions.hasMultipleDifferentValues ||
+            (actions.intValue & (int)BossBreakablePartBrokenVisualAction.APPLY_BROKEN_EMISSIVE) != 0;
+
+        // 複数選択で被弾演出方式が混在している場合は、方式固有項目の誤編集を防ぎます。
+        if (mode.hasMultipleDifferentValues)
+        {
+            EditorUi.Note("被弾演出方式が混在しています。同じ方式を選択すると専用項目が表示されます。");
+        }
+        else
+        {
+            switch ((BossBreakablePartVisual.DamageFeedbackMode)mode.intValue)
+            {
+                case BossBreakablePartVisual.DamageFeedbackMode.EMISSIVE:
+                    DrawEmissiveFeedback();
+                    break;
+
+                case BossBreakablePartVisual.DamageFeedbackMode.MATERIAL_SWAP:
+                    DrawMaterialFeedback();
+                    break;
+
+                default:
+                    EditorUi.Status("被弾演出方式が不正です。有効な方式を指定してください。", Tone.ERROR);
+                    break;
+            }
+        }
+
+        // 破壊時Emissiveは被弾演出方式から独立した既存機能として表示します。
+        if (useBrokenEmissive)
+        {
+            EditorUi.Header("破壊時Emissive", Tone.DETAIL);
+
+            if (mode.hasMultipleDifferentValues ||
+                (BossBreakablePartVisual.DamageFeedbackMode)mode.intValue !=
+                    BossBreakablePartVisual.DamageFeedbackMode.EMISSIVE)
+            {
+                EditorUi.Property(serializedObject, EMISSIVE_PROPERTY, "Shader Property名",
+                    "通常Materialの破壊時Emissiveを操作するShader Property名。");
+            }
+
+            EditorUi.Property(serializedObject, BROKEN_EMISSIVE, "破壊後Emissive値",
+                "破壊時表示のAPPLY_BROKEN_EMISSIVEが有効な場合に使用します。");
+        }
+    }
+
+    /// <summary>
+    /// Emissive変更方式の設定を描画します。
+    /// </summary>
+    private void DrawEmissiveFeedback()
+    {
+        EditorUi.Header("Emissive変更", Tone.DETAIL);
+        EditorUi.Property(serializedObject, EMISSIVE_PROPERTY, "Shader Property名",
+            "Emissive強度を変更するShader Property名。");
+
+        EditorUi.Property(serializedObject, FEEDBACK_PARAMETER, "被弾演出パラメータ",
+            "Emissiveの加算値・上昇時間・下降時間・カーブを保持するAsset。");
+
+        WarnIfMissing(serializedObject.FindProperty(FEEDBACK_PARAMETER), "被弾演出パラメータ");
+    }
+
+    /// <summary>
+    /// Material切り替え方式の設定と表示時間の警告を描画します。
+    /// </summary>
+    private void DrawMaterialFeedback()
+    {
+        // 切り替えるMaterialと切り替え時間を指定します。
+        EditorUi.Header("Material切り替え", Tone.REFERENCE);
+        EditorUi.Property(serializedObject, FEEDBACK_MATERIAL, "被弾時Material（必須）",
+            "被弾時だけ対象Material Slotへ設定するMaterial Asset。");
+
+        EditorUi.Property(serializedObject, MATERIAL_DURATION, "表示時間（秒）",
+            "ゲーム内秒。0の場合は切り替えを行わず即座に完了します。");
+
+        WarnIfMissing(serializedObject.FindProperty(FEEDBACK_MATERIAL), "被弾時Material");
+
+        // 既存設定の異常値を警告します。値の自動上書きは行いません。
+        SerializedProperty duration = serializedObject.FindProperty(MATERIAL_DURATION);
+        if (!duration.hasMultipleDifferentValues &&
+            (float.IsNaN(duration.floatValue) || float.IsInfinity(duration.floatValue) ||
+             duration.floatValue < 0.0f))
+        {
+            EditorUi.Status("表示時間は0以上の有限値を設定してください。", Tone.WARNING);
+        }
+
+        EditorUi.Note("終了・再被弾・停止時には、この演出が差し替えたSlotだけを元のMaterialに戻します。");
+    }
+
+    /// <summary>
     /// 参照またはIDが未設定の場合に設定方法を表示します。
     /// </summary>
     /// <param name="property">検証対象のシリアライズプロパティ。</param>
@@ -215,6 +333,15 @@ public sealed class BossBreakablePartVisualEditor : Editor
         EditorUi.ManualSection("直接指定", Tone.BASIC,
             "Hierarchyから通常時のMeshRendererまたはSkinnedMeshRendererを指定します。",
             "破壊時表示にENABLE_BROKEN_MESHを選んだ場合は破壊後Rendererも指定します。");
+
+        EditorUi.ManualSection("Emissive変更", Tone.DETAIL,
+            "被弾演出方式をEmissive変更にし、対象Slot・Shader Property名・被弾演出パラメータを指定します。",
+            "パラメータAssetの上昇・下降時間とイージングを使用します。");
+
+        EditorUi.ManualSection("Material切り替え", Tone.REFERENCE,
+            "被弾演出方式をMaterial切り替えにし、対象Slot・被弾時Material・表示時間を指定します。",
+            "被弾中だけ設定したMaterialを表示し、終了後に元の参照へ戻します。再被弾時は時間を最初から計測します。",
+            "破壊時Emissiveは被弾演出方式に関係なく、破壊時表示の設定で利用できます。");
 
         EditorUi.ManualSection("注意事項", Tone.WARNING,
             "方式を切り替えても、非選択方式の設定値は消去されません。",
