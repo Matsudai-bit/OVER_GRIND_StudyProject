@@ -7,8 +7,11 @@ namespace MotionCurves.EditorTools
     /// <summary>MayaのJSON v1を検証し、未保存のMotionCurveAssetに変換します。</summary>
     public static class MotionCurveJsonImporter
     {
+        // 入力として許容する最大キー数。
         private const int MAX_KEYS = 12000;
+        // 時刻比較に使用する許容誤差。
         private const float TIME_EPSILON = 0.00001f;
+        // JSONの移動・回転チャンネル名。
         private static readonly string[] CHANNEL_NAMES =
         {
             "translateX", "translateY", "translateZ", "rotateX", "rotateY", "rotateZ"
@@ -71,15 +74,18 @@ namespace MotionCurves.EditorTools
         public static bool TryImport(string json, MotionCurveImportAxis[] translationMapping,
             MotionCurveImportAxis[] rotationMapping, out MotionCurveAsset asset, out string message)
         {
+            // 失敗時に旧データを誤って返さないよう、出力引数を初期化します。
             asset = null;
             message = string.Empty;
             try
             {
+                // 軸対応の重複とJSONスキーマ・基準時間の妥当性を検証します。
                 if (!ValidateMapping(translationMapping) || !ValidateMapping(rotationMapping))
                     throw new FormatException("XYZマッピングは同じ元軸を重複指定できません。");
                 var data = JsonUtility.FromJson<JsonData>((json ?? string.Empty).TrimStart('\uFEFF'));
                 ValidateMetadata(data);
 
+                // 名前の重複や未対応チャンネルを排除し、6軸を識別できる辞書を作成します。
                 var channels = new Dictionary<string, JsonChannel>();
                 foreach (JsonChannel channel in data.channels)
                 {
@@ -90,6 +96,7 @@ namespace MotionCurves.EditorTools
                     channels.Add(channel.attribute, channel);
                 }
 
+                // 保存前の作業用Assetに時間情報を設定し、座標系に関する警告を収集します。
                 asset = ScriptableObject.CreateInstance<MotionCurveAsset>();
                 asset.hideFlags = HideFlags.HideAndDontSave;
                 asset.SetTiming((float)data.durationSeconds, (float)data.frameRate);
@@ -100,6 +107,7 @@ namespace MotionCurves.EditorTools
                 if (data.rotateOrder != "zxy")
                     warnings.Add("Maya回転順とUnityのEuler回転順が異なります。複合回転はプレビューで確認してください。");
 
+                // 指定された軸対応・符号・単位に従って各チャンネルをUnity用カーブへ変換します。
                 for (int index = 0; index < MotionCurveAsset.AXIS_COUNT; ++index)
                 {
                     bool rotation = index >= 3;
@@ -113,12 +121,14 @@ namespace MotionCurves.EditorTools
                         warnings.Add(channel.attribute + " は元の正規化でY範囲を超えています（切り捨てなし）。");
                 }
 
+                // 変換結果を最終検証し、範囲超過などの警告を返します。
                 if (!asset.TryValidate(out string error)) throw new FormatException(error);
                 message = warnings.Count == 0 ? "6軸の読み込み完了。" : string.Join("\n", warnings);
                 return true;
             }
             catch (Exception exception)
             {
+                // 読み込み途中のAssetを破棄し、失敗理由を返します。
                 if (asset != null) UnityEngine.Object.DestroyImmediate(asset);
                 asset = null;
                 message = "JSON読み込み失敗: " + exception.Message;
@@ -127,8 +137,10 @@ namespace MotionCurves.EditorTools
         }
 
         /// <summary>単位、時間、スキーマ、チャンネル数を確認します。</summary>
+        /// <param name="data">JSONから読み込んだメタデータ。</param>
         private static void ValidateMetadata(JsonData data)
         {
+            // 必要な参照と処理条件を確認します。
             if (data == null || data.schemaVersion != 1 || data.kind != "mayaMotionCurve")
                 throw new FormatException("mayaMotionCurve / schemaVersion=1 が必要です。");
             if (data.channels == null || data.channels.Length != MotionCurveAsset.AXIS_COUNT)
@@ -138,15 +150,21 @@ namespace MotionCurves.EditorTools
                 data.endFrame <= data.startFrame || !Finite(data.metersPerLinearUnit) ||
                 data.metersPerLinearUnit <= 0 || !Finite(data.degreesPerAngularUnit) || data.degreesPerAngularUnit <= 0)
                 throw new FormatException("時間または単位のメタデータが不正です。");
+
+            // 以降の処理に必要な値を計算します。
             double expected = (data.endFrame - data.startFrame) / data.frameRate;
             if (!Near(expected, data.durationSeconds))
                 throw new FormatException("durationSecondsとフレーム範囲/FPSが一致しません。");
         }
 
         /// <summary>軸のサンプルと正規化情報を確認します。</summary>
+        /// <param name="channel">変換・検証対象のMaya軸チャンネル。</param>
+        /// <param name="data">チャンネルが所属するJSON全体のデータ。</param>
         private static void ValidateChannel(JsonChannel channel, JsonData data)
         {
             var norm = channel.normalization;
+
+            // 必要な参照と処理条件を確認します。
             if (channel.interpolation != "linearSampled" || norm == null ||
                 channel.samples == null || channel.samples.Length < 2 || channel.samples.Length > MAX_KEYS)
                 throw new FormatException(channel.attribute + ": サンプルまたは補間形式が不正です。");
@@ -157,6 +175,7 @@ namespace MotionCurves.EditorTools
                 (norm.mode != "constant" && norm.referenceAmount == 0))
                 throw new FormatException(channel.attribute + ": 正規化情報が不正です。");
 
+            // 以降の処理に必要な値を計算します。
             double frameSpan = data.endFrame - data.startFrame;
             float previousTime = -1f;
             double peak = 0.0;
@@ -188,6 +207,8 @@ namespace MotionCurves.EditorTools
 
             double delta = norm.sourceEnd - norm.sourceStart;
             double tolerance = 1e-8 * Math.Max(1.0, peak);
+
+            // 必要な参照と処理条件を確認します。
             if ((norm.mode == "progress" && (Math.Abs(delta) <= tolerance || !Near(delta, norm.referenceAmount))) ||
                 (norm.mode == "excursion" && (Math.Abs(delta) > tolerance || peak <= tolerance || !Near(peak, norm.referenceAmount))) ||
                 (norm.mode == "constant" && (peak > tolerance || norm.referenceAmount != 0)))
@@ -195,6 +216,9 @@ namespace MotionCurves.EditorTools
         }
 
         /// <summary>単位と符号を反映し、サンプル間の線形補間を保持します。</summary>
+        /// <param name="channel">変換・検証対象のMaya軸チャンネル。</param>
+        /// <param name="scale">単位・軸の符号を含めた変換倍率。</param>
+        /// <returns>Unityの単位と軸の符号を反映した軸カーブ。</returns>
         private static MotionCurveAxis ConvertChannel(JsonChannel channel, double scale)
         {
             var norm = channel.normalization;
@@ -213,9 +237,12 @@ namespace MotionCurves.EditorTools
             }
 
             var mode = norm.mode == "progress" ? MotionCurveAxisMode.PROGRESS : MotionCurveAxisMode.EXCURSION;
+
             // 進行度は端点差で再正規化される。往復型は振幅に縮尺を戻します。
             double reference = norm.referenceAmount * scale *
                 (mode == MotionCurveAxisMode.EXCURSION ? norm.valueDivisor : 1.0);
+
+            // 必要な参照と処理条件を確認します。
             if (!MotionCurveAxis.IsFinite((float)reference))
                 throw new FormatException(channel.attribute + ": 変位量がUnityの数値範囲外です。");
 
@@ -223,22 +250,37 @@ namespace MotionCurves.EditorTools
             var result = new MotionCurveAxis(new AnimationCurve(keys), mode, (float)reference);
             if (!result.TryValidate(out string error))
                 throw new FormatException(channel.attribute + ": " + error);
+
+            // 処理結果を呼び出し元へ返します。
             return result;
         }
 
+        /// <summary>隣接するサンプルの値と時刻から線形接線を計算します。</summary>
+        /// <param name="channel">変換・検証対象のMaya軸チャンネル。</param>
+        /// <param name="first">傾き計算に用いる先頭サンプルの番号。</param>
+        /// <param name="second">傾き計算に用いる後方サンプルの番号。</param>
+        /// <returns>2サンプル間の値の傾き。</returns>
         private static float Slope(JsonChannel channel, int first, int second)
         {
             // Unityのfloat時間で線形となるよう、変換後の値で接線を計算します。
             float dt = (float)channel.samples[second].time - (float)channel.samples[first].time;
             float dy = (float)channel.samples[second].value - (float)channel.samples[first].value;
             float slope = dy / dt;
+
+            // 必要な参照と処理条件を確認します。
             if (!MotionCurveAxis.IsFinite(slope))
                 throw new FormatException(channel.attribute + ": 接線が数値範囲外です。");
+
+            // 処理結果を呼び出し元へ返します。
             return slope;
         }
 
+        /// <summary>インポートの軸対応が有効で重複していないか確認します。</summary>
+        /// <param name="mapping">Unity各軸に対応するMaya軸と符号の設定。</param>
+        /// <returns>true：3軸の対応が有効で重複がありません。false：対応が不正です。</returns>
         private static bool ValidateMapping(MotionCurveImportAxis[] mapping)
         {
+            // 必要な参照と処理条件を確認します。
             if (mapping == null || mapping.Length != 3) return false;
             var used = new HashSet<int>();
             foreach (var axis in mapping)
@@ -246,10 +288,19 @@ namespace MotionCurves.EditorTools
                 int index = (int)axis;
                 if (index < 0 || index > 5 || !used.Add(index % 3)) return false;
             }
+
+            // 処理結果を呼び出し元へ返します。
             return true;
         }
 
+        /// <summary>数値がNaN・無限大でないことを確認します。</summary>
+        /// <param name="value">検証・設定対象の値。</param>
+        /// <returns>true：有限値です。false：NaNまたは無限大です。</returns>
         private static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
+        /// <summary>2つの有限値が相対許容誤差内にあるか判定します。</summary>
+        /// <param name="a">比較する1つ目の値。</param>
+        /// <param name="b">比較する2つ目の値。</param>
+        /// <returns>true：2値が相対許容誤差内です。false：誤差外または非有限値です。</returns>
         private static bool Near(double a, double b) => Finite(a) && Finite(b) &&
             Math.Abs(a - b) <= TIME_EPSILON * Math.Max(1.0, Math.Max(Math.Abs(a), Math.Abs(b)));
     }

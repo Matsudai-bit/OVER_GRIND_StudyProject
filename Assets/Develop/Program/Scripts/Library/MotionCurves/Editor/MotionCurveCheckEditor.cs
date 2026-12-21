@@ -10,6 +10,7 @@ namespace MotionCurves.EditorTools
     /// <summary>シーンを変更せず、MotionCurveの基本ロジックを検証します。</summary>
     public static class MotionCurveCheckEditor
     {
+        // Editorでのメニュー登録先。
         private const string MENU = "Tools/Animation/Motion Curve Checks";
 
         /// <summary>移動・回転、往復変位、時間変換、完了と中断、JSON検証を実行します。</summary>
@@ -20,6 +21,7 @@ namespace MotionCurves.EditorTools
         }
 
         /// <summary>各検証を個別に実行し、失敗時も他の項目を確認します。</summary>
+        /// <returns>各チェックの成功・失敗と詳細をまとめた一覧。</returns>
         private static List<EditorCheckReportEditor.Result> CollectChecks()
         {
             var results = new List<EditorCheckReportEditor.Result>();
@@ -34,6 +36,8 @@ namespace MotionCurves.EditorTools
                 EditorCheckReportEditor.Check(results, "Maya JSON読込・単位変換", CheckImport);
             }
             finally { UnityEngine.Object.DestroyImmediate(asset); }
+
+            // 処理結果を呼び出し元へ返します。
             return results;
         }
 
@@ -47,8 +51,11 @@ namespace MotionCurves.EditorTools
             Require(MotionCurveTimelineEditor.GetTickStep(0.2f, false, 400f) > 0f, "秒目盛り");
         }
 
+        /// <summary>位置・回転の開始姿勢基準の評価と端点を検証します。</summary>
+        /// <param name="asset">評価・表示対象のMotionCurveアセット。</param>
         private static void CheckEvaluation(MotionCurveAsset asset)
         {
+            // 以降の処理に必要な値を計算します。
             var start = new Pose(new Vector3(5f, 0f, 2f), Quaternion.Euler(0f, 90f, 0f));
             Vector3 localTarget = new Vector3(0f, 0f, -4f);
             Vector3 localEuler = new Vector3(0f, 40f, 0f);
@@ -61,6 +68,8 @@ namespace MotionCurves.EditorTools
             Require(Quaternion.Angle(last.rotation, start.rotation * Quaternion.Euler(localEuler)) < 0.01f, "終端回転");
         }
 
+        /// <summary>往復変位カーブの中間変位と終端の独立性を検証します。</summary>
+        /// <param name="asset">評価・表示対象のMotionCurveアセット。</param>
         private static void CheckExcursion(MotionCurveAsset asset)
         {
             var curve = new AnimationCurve(new Keyframe(0f, 0f), new Keyframe(0.5f, 1f), new Keyframe(1f, 0f));
@@ -81,6 +90,7 @@ namespace MotionCurves.EditorTools
             }
         }
 
+        /// <summary>編集単位の変換と端点補正による曲線の保持を検証します。</summary>
         private static void CheckCurveEdit()
         {
             var curve = new AnimationCurve(new Keyframe(0f, 0f, 3f, 3f),
@@ -97,9 +107,13 @@ namespace MotionCurves.EditorTools
             }
         }
 
+        /// <summary>再生区間の時間更新・物理提出・割り込みを検証します。</summary>
+        /// <param name="asset">評価・表示対象のMotionCurveアセット。</param>
         private static void CheckPlayback(MotionCurveAsset asset)
         {
             var playback = new MotionCurvePlayback();
+
+            // 以降の処理に必要な値を計算します。
             var start = new Pose(Vector3.zero, Quaternion.identity);
             Require(playback.TryStart(asset, start, Vector3.forward * 4f, new Vector3(0f, 40f, 0f),
                 2f, 3f, Vector3.one, Vector3.one, out _), "再生開始");
@@ -121,6 +135,7 @@ namespace MotionCurves.EditorTools
             Require(!playback.TryGetPendingPose(out _) && !playback.IsEndPoseSubmitted, "割り込みで終端へ移動しない");
         }
 
+        /// <summary>Maya JSONの取り込みと不正入力の拒否を検証します。</summary>
         private static void CheckImport()
         {
             var json = new StringBuilder("{\"schemaVersion\":1,\"kind\":\"mayaMotionCurve\",\"sourceNode\":\"root\",\"upAxis\":\"y\",\"rotateOrder\":\"zxy\",\"metersPerLinearUnit\":0.01,\"degreesPerAngularUnit\":1,\"frameRate\":60,\"startFrame\":1,\"endFrame\":61,\"durationSeconds\":1,\"channels\":[");
@@ -145,6 +160,9 @@ namespace MotionCurves.EditorTools
             Require(!MotionCurveJsonImporter.TryImport("{}", map, map, out _, out _), "不正JSONの拒否");
         }
 
+        /// <summary>検証条件が満たされない場合に例外を送出します。</summary>
+        /// <param name="valid">検証が成功したか。</param>
+        /// <param name="message">表示・記録するメッセージ。</param>
         private static void Require(bool valid, string message)
         {
             if (!valid) throw new InvalidOperationException("[MotionCurve Check] " + message);
