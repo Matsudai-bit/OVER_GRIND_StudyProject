@@ -6,23 +6,37 @@ using UnityEngine;
 [RequireComponent(typeof(Rigidbody))]
 public sealed class GroundShockwave : MonoBehaviour
 {
+    // 波の拡大・判定パラメータアセット。
     [SerializeField] private GroundShockwaveParameterAsset m_parameters;
+    // リング判定と独立したVFX用Transform。
     [SerializeField, Tooltip("任意。判定とは独立したVFX用の子Transform")]
     private Transform m_visual;
+    // VFXの基準半径。
     [SerializeField, Min(0.01f), Tooltip("VFXの原寸に対応する半径")]
     private float m_visualReferenceRadius = 1f;
+    // 判定終了時に放出を停止するParticleSystem。
     [SerializeField, Tooltip("終端で停止する任意のParticleSystem群")]
     private ParticleSystem[] m_particles = Array.Empty<ParticleSystem>();
 
+    // 波を構成する分割判定。
     private AttackHitbox[] m_hitboxes;
+    // 分割判定で共有するランタイム凸メッシュ。
     private Mesh m_segmentMesh;
+    // 拡大前のVFXローカルスケール。
     private Vector3 m_visualScale;
+    // 判定終了後の経過秒数。
     private float m_tailElapsed;
+    // 波が開始済みか。
     private bool m_started;
+    // 最終半径の判定を1物理ステップ残すためのフラグ。
     private bool m_terminalStep;
+    // VFXの余韻待機中か。
     private bool m_tail;
+    /// <summary>現在の波の外周半径。</summary>
     public float Radius { get; private set; }
+    /// <summary>現在の処理が完了したか。</summary>
     public bool IsCompleted { get; private set; }
+    /// <summary>波が拡大処理中か。</summary>
     public bool IsExpanding => m_started && !m_tail && !IsCompleted;
     /// <summary>拡大中の半径を通知します。VFX Graphなどの外部接続用です。</summary>
     public event Action<float> RadiusChanged;
@@ -30,6 +44,8 @@ public sealed class GroundShockwave : MonoBehaviour
     public event Action ExpansionFinished;
 
     /// <summary>Prefab設定を確認します。</summary>
+    /// <param name="error">設定不備の詳細を返す出力先。</param>
+    /// <returns>true：波Prefabとパラメータが有効です。false：設定不備があります。</returns>
     public bool TryValidate(out string error)
     {
         error = "GroundShockwave Parametersが未設定、またはRootスケールが1ではありません。";
@@ -38,20 +54,26 @@ public sealed class GroundShockwave : MonoBehaviour
     }
 
     /// <summary>独立オブジェクトとして判定を生成し、拡大を開始します。</summary>
+    /// <returns>true：リング生成と拡大開始に成功しました。false：開始済み、無効状態または設定不備です。</returns>
     public bool TryBegin()
     {
+        // 重複生成とPrefabの設定不備を防ぎます。
         if (m_started || !isActiveAndEnabled) return false;
         if (!TryValidate(out string error))
         {
             Debug.LogError("[GroundShockwave] " + error, this);
             return false;
         }
+
+        // 独立したTrigger用の物理ルートと共有メッシュを準備します。
         var body = GetComponent<Rigidbody>();
         body.isKinematic = true;
         body.useGravity = false;
         m_segmentMesh = CreateSegmentMesh();
         m_hitboxes = new AttackHitbox[m_parameters.SegmentCount];
         m_visualScale = m_visual != null ? m_visual.localScale : Vector3.one;
+
+        // 分割された各リング判定に共通メッシュと攻撃情報を割り当てます。
         for (int i = 0; i < m_hitboxes.Length; ++i)
         {
             var child = new GameObject($"RingSegment_{i:00}");
@@ -67,6 +89,8 @@ public sealed class GroundShockwave : MonoBehaviour
             hitbox.SetDamageData(new AttackDamageData(m_parameters.Damage, m_parameters.AttackIdentifier));
             m_hitboxes[i] = hitbox;
         }
+
+        // 開始半径に判定を配置した後、連続ヒット受付を開始します。
         Radius = m_parameters.StartRadius;
         UpdateRing();
         foreach (var hitbox in m_hitboxes) hitbox.EnableContinuousHitbox();
@@ -77,6 +101,7 @@ public sealed class GroundShockwave : MonoBehaviour
     /// <summary>物理更新で判定を拡大し、既存の連続攻撃受付経路を使用します。</summary>
     private void FixedUpdate()
     {
+        // 開始済みで未完了の波だけ更新し、余韻中は寿命だけを監視します。
         if (!m_started || IsCompleted) return;
         if (m_tail)
         {
@@ -84,8 +109,11 @@ public sealed class GroundShockwave : MonoBehaviour
             if (m_tailElapsed >= m_parameters.EffectTailSeconds) Complete();
             return;
         }
+
         // 波側では再ヒット間隔・対象別履歴を持たず、Playerの無敵時間に委ねます。
         foreach (var hitbox in m_hitboxes) hitbox.ApplyContinuousDamage();
+
+        // 最終半径の判定を停止し、エフェクト余韻へ移行します。
         if (m_terminalStep)
         {
             foreach (var hitbox in m_hitboxes) hitbox.DisableHitbox();
@@ -96,8 +124,11 @@ public sealed class GroundShockwave : MonoBehaviour
             if (m_parameters.EffectTailSeconds <= 0f) Complete();
             return;
         }
+
+        // 物理ステップごとに半径を拡大し、リング形状を更新します。
         Radius = Mathf.Min(m_parameters.MaxRadius, Radius + m_parameters.Speed * Time.fixedDeltaTime);
         UpdateRing();
+
         // 最終半径も1物理ステップ判定を残します。
         m_terminalStep = Radius >= m_parameters.MaxRadius;
     }
@@ -105,12 +136,15 @@ public sealed class GroundShockwave : MonoBehaviour
     /// <summary>1種類のConvexメッシュを分割再利用し、再cookせずリングを変形します。</summary>
     private void UpdateRing()
     {
+        // 現在半径と分割角から各凸判定の寸法と中心距離を算出します。
         float halfAngle = Mathf.PI / m_hitboxes.Length;
         float outer = Radius;
         float inner = Radius - m_parameters.Width;
         float center = (outer + inner) * 0.5f * Mathf.Cos(halfAngle);
         float depth = m_parameters.Width * Mathf.Cos(halfAngle);
         float width = 2f * outer * Mathf.Sin(halfAngle);
+
+        // 各分割判定を円周へ配置し、メッシュを再生成せずTransformで拡大します。
         for (int i = 0; i < m_hitboxes.Length; ++i)
         {
             float angle = 360f * i / m_hitboxes.Length;
@@ -120,6 +154,8 @@ public sealed class GroundShockwave : MonoBehaviour
             segment.localRotation = rotation;
             segment.localScale = new Vector3(width, m_parameters.Height, depth);
         }
+
+        // 判定とは独立して視覚表現の半径を同期し、外部のVFXにも通知します。
         if (m_visual != null)
         {
             float ratio = Radius / Mathf.Max(0.01f, m_visualReferenceRadius);
@@ -129,8 +165,10 @@ public sealed class GroundShockwave : MonoBehaviour
     }
 
     /// <summary>リングの一部となる凸台形柱を生成します。最大半径基準の近似形状です。</summary>
+    /// <returns>最大半径基準で生成した分割リング用の凸台形柱メッシュ。</returns>
     private Mesh CreateSegmentMesh()
     {
+        // 最大半径を基準に台形柱の頂点と面を定義します。
         float innerHalfWidth = 0.5f * (m_parameters.MaxRadius - m_parameters.Width) / m_parameters.MaxRadius;
         var mesh = new Mesh { name = "GroundShockwaveConvexSegment" };
         mesh.vertices = new[]
@@ -142,16 +180,20 @@ public sealed class GroundShockwave : MonoBehaviour
         };
         mesh.triangles = new[] { 0,1,2,0,2,3, 4,6,5,4,7,6, 0,4,5,0,5,1,
             1,5,6,1,6,2, 2,6,7,2,7,3, 3,7,4,3,4,0 };
+
+        // 生成したメッシュの境界を更新して返します。
         mesh.RecalculateBounds();
         return mesh;
     }
 
+    /// <summary>波の完了を通知できる状態にしてオブジェクトを破棄します。</summary>
     private void Complete()
     {
         IsCompleted = true;
         Destroy(gameObject);
     }
 
+    /// <summary>ランタイム生成した分割リングメッシュを破棄します。</summary>
     private void OnDestroy()
     {
         if (m_segmentMesh != null) Destroy(m_segmentMesh);

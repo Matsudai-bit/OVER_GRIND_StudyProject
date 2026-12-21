@@ -52,6 +52,10 @@ public abstract class BossAttackSettings<TAttackType> : BossAttackSettingsBase
     /// <summary>
     /// 指定攻撃の設定を取得します。
     /// </summary>
+    /// <param name="attackType">対象の攻撃種類。</param>
+    /// <param name="attackIdentifier">対応する攻撃識別子を返す出力先。</param>
+    /// <param name="animationTriggerName">取得したAnimator Trigger名。</param>
+    /// <returns>true：指定した攻撃設定が見つかり必要項目が設定済みです。false：未登録または設定不備です。</returns>
     public bool TryGetAttackSetting(
         TAttackType attackType,
         out AttackIdentifier attackIdentifier,
@@ -60,6 +64,7 @@ public abstract class BossAttackSettings<TAttackType> : BossAttackSettingsBase
         EqualityComparer<TAttackType> comparer =
             EqualityComparer<TAttackType>.Default;
 
+        // 必要な参照と処理条件を確認します。
         if (m_attackSettings == null)
         {
             attackIdentifier = null;
@@ -91,6 +96,7 @@ public abstract class BossAttackSettings<TAttackType> : BossAttackSettingsBase
         attackIdentifier = null;
         animationTriggerName = string.Empty;
 
+        // 処理結果を呼び出し元へ返します。
         return false;
     }
 
@@ -101,6 +107,8 @@ public abstract class BossAttackSettings<TAttackType> : BossAttackSettingsBase
     public bool TryGetAttackIdentifier(TAttackType attackType, out AttackIdentifier attackIdentifier)
     {
         attackIdentifier = null;
+
+        // 必要な参照と処理条件を確認します。
         if (m_attackSettings == null) return false;
 
         foreach (AttackSetting setting in m_attackSettings)
@@ -111,6 +119,8 @@ public abstract class BossAttackSettings<TAttackType> : BossAttackSettingsBase
             attackIdentifier = setting.AttackIdentifier;
             return attackIdentifier != null;
         }
+
+        // 処理結果を呼び出し元へ返します。
         return false;
     }
 }

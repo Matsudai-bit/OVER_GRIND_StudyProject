@@ -68,6 +68,7 @@ public sealed class BossBehaviorController : MonoBehaviour
             }
         }
 
+        // 必要な参照と処理条件を確認します。
         if (m_stoppedAgents.TryGetValue(phaseID, out var stopped))
         {
             foreach (var agent in stopped)
@@ -80,7 +81,10 @@ public sealed class BossBehaviorController : MonoBehaviour
     /// <param name="phaseID">停止対象フェーズ。</param>
     public void StopBehaviorExecution(BossPhaseID phaseID)
     {
+        // すでに停止済みのフェーズを二重に停止しません。
         if (m_stoppedAgents.ContainsKey(phaseID)) return;
+
+        // 対象フェーズの実行中Agentだけを停止し、復帰対象として記録します。
         var stopped = new List<BehaviorGraphAgent>();
         foreach (var entry in m_phaseBehaviors)
         {
@@ -100,6 +104,7 @@ public sealed class BossBehaviorController : MonoBehaviour
     /// </summary>
     public void StopBehavior()
     {
+        // 必要な参照と処理条件を確認します。
         if (m_currentBehaviorObject == null)
         {
             return;

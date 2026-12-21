@@ -17,6 +17,7 @@ public abstract class BossActionStateBase<TState> : StateBase<BossController>
     /// <summary>Stateを開始します。</summary>
     protected sealed override void OnStartState()
     {
+        // 必要な参照と処理条件を確認します。
         if (Owner == null) return;
 
         m_hasStopped = false;
@@ -52,12 +53,14 @@ public abstract class BossActionStateBase<TState> : StateBase<BossController>
     /// <summary>派生Stateが所有するリソースを解除し、割り込みを失敗として扱います。</summary>
     protected sealed override void OnExitState()
     {
+        // 行動固有の終了処理を一度だけ実行します。
         try
         {
             TryStopActionOnce();
         }
         finally
         {
+            // 途中終了した行動を成功扱いにせず、完了していない場合は失敗へ更新します。
             if (Owner != null && Owner.GetStateExecutionStatus() == StateExecutionStatus.RUNNING)
                 Owner.SetStateExecutionStatus(StateExecutionStatus.FAILED);
             m_coolTimeManager = null;
@@ -68,6 +71,7 @@ public abstract class BossActionStateBase<TState> : StateBase<BossController>
     /// <param name="coolTime">クールタイム秒数。0は登録不要。</param>
     protected void CompleteAction(float coolTime = 0f)
     {
+        // 必要な参照と処理条件を確認します。
         if (Owner == null || Owner.GetStateExecutionStatus() != StateExecutionStatus.RUNNING)
             return;
         if (coolTime > 0f && m_coolTimeManager == null)
@@ -76,6 +80,7 @@ public abstract class BossActionStateBase<TState> : StateBase<BossController>
             FailAction();
             return;
         }
+
         // 所有する判定・イベント等を先に解除してから成功通知する。
         if (!TryStopActionOnce())
         {
@@ -89,16 +94,21 @@ public abstract class BossActionStateBase<TState> : StateBase<BossController>
     /// <summary>クールタイムを登録せず失敗を通知します。</summary>
     protected void FailAction()
     {
+        // 必要な参照と処理条件を確認します。
         if (Owner == null || Owner.GetStateExecutionStatus() != StateExecutionStatus.RUNNING) return;
         TryStopActionOnce();
         Owner.SetStateExecutionStatus(StateExecutionStatus.FAILED);
     }
 
     /// <summary>所有する処理の終了を一度だけ実行します。</summary>
+    /// <returns>true：停止処理が完了済み、または今回正常に完了しました。false：停止中に例外が発生しました。</returns>
     private bool TryStopActionOnce()
     {
+        // 同じ行動の終了処理の多重実行を防止します。
         if (m_hasStopped) return true;
         m_hasStopped = true;
+
+        // 派生Stateの終了処理を実行し、例外時も呼び出し側へ失敗を返します。
         try
         {
             StopAction();

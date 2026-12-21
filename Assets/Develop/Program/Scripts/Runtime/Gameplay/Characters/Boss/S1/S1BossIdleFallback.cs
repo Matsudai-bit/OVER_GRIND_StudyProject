@@ -8,10 +8,14 @@ public static class S1BossIdleFallback
     {
         var controller = owner.AttackDamageController != null
             ? owner.AttackDamageController : owner.GetComponent<AttackDamageControllerBase>();
+
+        // 必要な参照と処理条件を確認します。
         if (controller != null && controller is not S1BossAttackDamageController)
             return false;
 
         owner.StateMachine.ChangeState<BossIdleState>(0.0f);
+
+        // 処理結果を呼び出し元へ返します。
         return true;
     }
 }

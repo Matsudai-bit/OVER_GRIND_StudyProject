@@ -36,16 +36,23 @@ public sealed class ShuffleBag<T>
     public bool TryDraw(out T value)
     {
         value = default;
+
+        // 必要な参照と処理条件を確認します。
         if (m_items.Count == 0) return false;
         if (m_remaining.Count == 0) Reset();
 
         int selection = m_random.Next(m_remaining.Count);
         int index = m_remaining[selection];
+
+        // 以降の処理に必要な値を計算します。
         int last = m_remaining.Count - 1;
+
         // 末尾と入れ替えて削除するため、選択済みリストを毎回全走査しない。
         m_remaining[selection] = m_remaining[last];
         m_remaining.RemoveAt(last);
         value = m_items[index];
+
+        // 処理結果を呼び出し元へ返します。
         return true;
     }
 

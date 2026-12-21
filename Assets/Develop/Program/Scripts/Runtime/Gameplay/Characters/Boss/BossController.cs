@@ -197,12 +197,16 @@ public sealed class BossController : MonoBehaviour, IStateStatusProvider
             BossPhaseParameters.Empty;
     }
 
+    /// <summary>フェーズのダメージ設定を反映して本体攻撃判定を有効にします。</summary>
+    /// <param name="attackIdentifier">対象の攻撃識別子。</param>
     public void EnableAttackHitboxes(
     AttackIdentifier attackIdentifier)
     {
         // S2などの新規ボスは設定失敗時に判定を有効化しません。
         // 従来のS1は既存挙動を維持します。
         if (m_isStateExecutionSuspended) return;
+
+        // 必要な参照と処理条件を確認します。
         if (m_attackDamageController != null && m_attackDamageController.RequiresValidDamageSettings)
         {
             TryEnableAttackHitboxes(attackIdentifier);
@@ -219,6 +223,7 @@ public sealed class BossController : MonoBehaviour, IStateStatusProvider
     /// <returns>true：有効化成功。false：設定不足または停止中。</returns>
     public bool TryEnableAttackHitboxes(AttackIdentifier attackIdentifier)
     {
+        // 必要な参照と処理条件を確認します。
         if (m_isStateExecutionSuspended || attackIdentifier == null ||
             m_attackDamageController == null || m_attackHitboxRegistry == null ||
             !m_attackHitboxRegistry.TryGetHitboxGroup(attackIdentifier, out _))
@@ -240,9 +245,14 @@ public sealed class BossController : MonoBehaviour, IStateStatusProvider
 
         m_motor?.StopHorizontalMovement();
         m_attackHitboxRegistry?.DisableAllHitboxes();
+
+        // 必要な参照と処理条件を確認します。
         if (m_stateMachine == null) return;
 
+        // 処理対象の参照を取得します。
         var handler = GetComponent<IBossIdleStateHandler>();
+
+        // 必要な参照と処理条件を確認します。
         if (handler != null)
         {
             handler.ForceIdle(this);

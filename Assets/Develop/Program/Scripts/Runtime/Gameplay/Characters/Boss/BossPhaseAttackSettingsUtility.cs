@@ -125,6 +125,8 @@ public static class BossPhaseAttackSettingsUtility
         }
 
         runtimeGroups = builtGroups;
+
+        // 処理結果を呼び出し元へ返します。
         return true;
     }
 }
