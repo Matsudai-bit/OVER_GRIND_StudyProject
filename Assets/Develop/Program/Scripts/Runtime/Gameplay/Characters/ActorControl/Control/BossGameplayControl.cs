@@ -15,10 +15,12 @@ public sealed class BossGameplayControl
     /// <summary>
     /// 現在ゲームプレイ操作が有効か取得します。
     /// </summary>
+    ///
     public bool IsControlEnabled { get; private set; }
 
     private void Awake()
     {
+        IsControlEnabled = true;
         ResolveReferences();
     }
 
