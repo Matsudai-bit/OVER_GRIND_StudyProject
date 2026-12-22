@@ -45,8 +45,16 @@ public sealed class S1P1BossLegsController : MonoBehaviour
     // レールが開放されているか
     private bool m_isOpen;
 
+    [SerializeField] private SplineRailInfo m_leftWeakPointRail;
+    [SerializeField] private SplineRailInfo m_rightWeakPointRail;
+    [SerializeField] private BossBreakablePart m_leftRailWeakPoint;
+    [SerializeField] private BossBreakablePart m_rightRailWeakPoint;
+
+
     private void Awake()
     {
+        m_leftWeakPointRail?.SetWeakPoint(m_leftRailWeakPoint);
+        m_rightWeakPointRail?.SetWeakPoint(m_rightRailWeakPoint);
         m_railRoot.SetActive(false);
 
         ApplyLegRailOpenState();

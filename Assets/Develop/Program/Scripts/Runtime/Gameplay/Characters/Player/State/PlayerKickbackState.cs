@@ -124,7 +124,8 @@ public sealed class PlayerKickbackState : StateBase<PlayerStateMachineComponent>
             m_kickback.TurnFacingInAir(facingDirection);
         }
 
-        if (m_kickback.CanLandOnRail(m_returnRail))
+        if (!Owner.GrindController.IsBoardingBlockedUntilGrounded &&
+            m_kickback.CanLandOnRail(m_returnRail))
         {
             if (m_elapsedTime >= m_kickback.Parameters.NaturalLandingDelay &&
                 m_kickback.TryLandOnRail(m_returnRail, Owner.GrindController.RideHeight,
@@ -162,7 +163,8 @@ public sealed class PlayerKickbackState : StateBase<PlayerStateMachineComponent>
     /// <summary>地面を検出できた時だけ着地を完了します。</summary>
     private void TryCompleteRequestedLanding()
     {
-        if (m_kickback.CanLandOnRail(m_returnRail))
+        if (!Owner.GrindController.IsBoardingBlockedUntilGrounded &&
+            m_kickback.CanLandOnRail(m_returnRail))
         {
             if (m_kickback.TryLandOnRail(m_returnRail, Owner.GrindController.RideHeight,
                     true, out float positionT))
