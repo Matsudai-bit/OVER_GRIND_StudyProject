@@ -1,302 +1,908 @@
+using System;
 using UnityEngine;
 
-/// <summary>Generic リグの脚をアニメーション評価後に地形に合わせます。</summary>
+/// <summary>
+/// プレイヤーの Generic リグに対して、スケート滑走を考慮した坂道の足首角度調整と段差による足位置制御を行います。
+/// </summary>
 [DefaultExecutionOrder(500)]
 [DisallowMultipleComponent]
 public sealed class PlayerFootIK : MonoBehaviour
 {
-    [SerializeField] private LayerMask m_groundLayerMask = 1 << 3;
-    [SerializeField, Min(0f)] private float m_rayStartHeight = .45f;
-    [SerializeField, Min(0f)] private float m_rayDistance = 1.1f;
-    [SerializeField, Min(0f)] private float m_footSoleOffset = .08f;
-    [SerializeField, Min(.001f)] private float m_maxCorrection = .3f;
-    [SerializeField, Min(.001f)] private float m_contactHeight = .18f;
-    [SerializeField, Min(.01f)] private float m_blendSpeed = 12f;
-    [SerializeField, Min(0f)] private float m_heelLength = .07f;
-    [SerializeField, Min(0f)] private float m_soleHalfWidth = .04f;
-    [SerializeField, Range(30f, 150f), Tooltip("伸びた膝を0度とする、IK後の膝の最大曲げ角度。")]
-    private float m_maxKneeBend = 120f;
-    [SerializeField, Range(5f, 60f), Tooltip("アニメーション姿勢から許容する足首の追加回転角度。")]
-    private float m_maxAnkleCorrection = 35f;
-    [SerializeField, Range(5f, 90f), Tooltip("アニメーション姿勢から許容する股関節の追加回転角度。")]
-    private float m_maxHipCorrection = 45f;
-    [SerializeField, Range(1f, 30f), Tooltip("各角度上限に達する手前で補正を弱める範囲。")]
-    private float m_angleFadeRange = 15f;
-    private Transform m_pelvis;
-    private Vector3 m_pelvisPose;
-    private bool m_pelvisApplied;
-    private float m_pelvisOffset;
-    private CapsuleCollider m_capsule;
-    private PlayerMonitor m_monitor;
-    private PlayerMotor m_motor;
-    private float m_lastStepHeight;
-    private Leg m_left, m_right;
+    /// <summary>
+    /// 左右の脚を識別する列挙型です。
+    /// </summary>
+    public enum FootSide
+    {
+        /// <summary>左脚。</summary>
+        FOOT_LEFT,
 
-    /// <summary>モデルの脚チェーンを起動時に解決します。</summary>
+        /// <summary>右脚。</summary>
+        FOOT_RIGHT
+    }
+
+    /// <summary>
+    /// 実行時の片脚デバッグ診断情報を Inspector 上で確認するための構造体です。
+    /// </summary>
+    [Serializable]
+    private struct LegDebugInfo
+    {
+        /// <summary>地面が検出できているか。</summary>
+        public bool m_hasGroundHit;
+
+        /// <summary>刃の接地点キャッシュが有効か。</summary>
+        public bool m_hasBladeCache;
+
+        /// <summary>サンプラーが算出した生の高さ補正量。</summary>
+        public float m_rawHeightOffset;
+
+        /// <summary>フィルタ適用後の高さ補正量。</summary>
+        public float m_filteredOffset;
+
+        /// <summary>腰補正後にこの脚へ渡した目標オフセット。</summary>
+        public float m_legTargetOffset;
+
+        /// <summary>遊脚（振り抜き）係数（0：接地、1：遊脚）。</summary>
+        public float m_swingFactor;
+
+        /// <summary>関節の安全重み（1未満なら角度制限が発動中）。</summary>
+        public float m_positionSafeWeight;
+
+        /// <summary>実際に適用された位置 IK ウェイト。</summary>
+        public float m_appliedPositionWeight;
+
+        /// <summary>実際に適用された足首角度ウェイト。</summary>
+        public float m_appliedRotationWeight;
+
+        /// <summary>IK 後の足首 Y 到達誤差（0 以外ならリーチ限界や制限で未到達）。</summary>
+        public float m_solvedAnkleYError;
+
+        /// <summary>IK 後の赤い球 Y − 地面ヒット点 Y（負ならめり込み、正なら浮き）。</summary>
+        public float m_soleToHitYError;
+
+        /// <summary>IK 後の膝曲げ角（度）。</summary>
+        public float m_solvedKneeBend;
+
+        /// <summary>IK 後の股関節変化角（度）。</summary>
+        public float m_hipDelta;
+    }
+
+    /// <summary>デフォルトの地面レイヤーマスク（Layer 3）。</summary>
+    private const int DEFAULT_GROUND_LAYER_MASK = 1 << 3;
+
+    /// <summary>左足首のボーン名。</summary>
+    private const string LEFT_ANKLE_BONE_NAME = "Ankle_L";
+
+    /// <summary>右足首のボーン名。</summary>
+    private const string RIGHT_ANKLE_BONE_NAME = "Ankle_R";
+
+    /// <summary>左チェーンソーのメッシュ参照キー。</summary>
+    private const string LEFT_BLADE_KEY = "Chainsaw_Left";
+
+    /// <summary>右チェーンソーのメッシュ参照キー。</summary>
+    private const string RIGHT_BLADE_KEY = "Chainsaw_Right";
+
+    /// <summary>左脚のサフィックス。</summary>
+    private const string LEFT_SUFFIX = "L";
+
+    /// <summary>右脚のサフィックス。</summary>
+    private const string RIGHT_SUFFIX = "R";
+
+    /// <summary>ウェイトを無効とみなす最小閾値。</summary>
+    private const float MIN_ACTIVE_WEIGHT = 0.001f;
+
+    /// <summary>段差昇降によるオフセットシフトを発動する高さ変化の閾値。</summary>
+    private const float STEP_SHIFT_THRESHOLD = 0.02f;
+
+    /// <summary>デバッグ表示時の法線ライン長。</summary>
+    private const float DEBUG_NORMAL_LENGTH = 0.25f;
+
+    /// <summary>デバッグ表示時のヒット球体半径。</summary>
+    private const float DEBUG_HIT_SPHERE_RADIUS = 0.022f;
+
+    /// <summary>デバッグ表示時の足裏判定点の球体半径。</summary>
+    private const float DEBUG_SOLE_SPHERE_RADIUS = 0.016f;
+
+    [Header("IK 制御ウェイト")]
+    [SerializeField, Range(0f, 1f), Tooltip("IK 全体の有効度。")]
+    private float m_masterWeight = 1f;
+
+    [SerializeField, Range(0f, 1f), Tooltip("段差・坂道による足位置・腰高さ補正の有効度。")]
+    private float m_positionWeight = 1f;
+
+    [SerializeField, Range(0f, 1f), Tooltip("坂道に合わせた足首角度補正の有効度。")]
+    private float m_rotationWeight = 1f;
+
+    [SerializeField, Min(0.1f), Tooltip("外部から全体ウェイトを変更したときの追従速度。")]
+    private float m_weightFadeSpeed = 12f;
+
+    [Header("地面検出設定")]
+    [SerializeField, Tooltip("地面として検出するレイヤーマスク。")]
+    private LayerMask m_groundLayerMask = DEFAULT_GROUND_LAYER_MASK;
+
+    [SerializeField, Min(0f), Tooltip("レイキャストを開始する足裏からの上方向オフセット。")]
+    private float m_rayStartHeight = 0.6f;
+
+    [SerializeField, Min(0f), Tooltip("足裏から下方向へのレイ探索距離。")]
+    private float m_rayDistance = 1.4f;
+
+    [SerializeField, Min(0f), Tooltip("刃がない場合に使用する足首から靴底までの距離。")]
+    private float m_footSoleOffset = 0.08f;
+
+    [SerializeField, Min(0f), Tooltip("刃がない場合に使用する足首からかかとまでの距離。")]
+    private float m_heelLength = 0.07f;
+
+    [SerializeField, Min(0f), Tooltip("刃がない場合に使用する足裏の半幅。")]
+    private float m_soleHalfWidth = 0.04f;
+
+    [SerializeField, Range(-0.1f, 0.1f), Tooltip("待機中や滑走中のわずかなめり込み・浮きを調整する接地高さバイアス。")]
+    private float m_groundHeightBias = 0f;
+
+    [SerializeField, Min(0f), Tooltip("坂道移動中に一瞬接地判定が切れても IK を維持する猶予時間（秒）。")]
+    private float m_groundGraceTime = 0.08f;
+
+    [Header("段差・坂道・スケート振り抜き設定")]
+    [SerializeField, Min(0.001f), Tooltip("片脚あたりに許容する最大上下補正量。")]
+    private float m_maxCorrection = 0.5f;
+
+    [SerializeField, Min(0f), Tooltip("坂道の下側へ足が届くように腰を下げられる最大距離。")]
+    private float m_maxPelvisDrop = 0.45f;
+
+    [SerializeField, Min(0f), Tooltip("振り抜き（遊脚）とみなし始める足裏の持ち上げ高さ。")]
+    private float m_swingStartHeight = 0.07f;
+
+    [SerializeField, Min(0.01f), Tooltip("完全に振り抜き（遊脚）とみなす足裏の持ち上げ高さ。")]
+    private float m_swingEndHeight = 0.18f;
+
+    [SerializeField, Range(0f, 1f), Tooltip("下り坂で後方へ振り抜く足が地面にかすめそうなときの回避強度。")]
+    private float m_swingGroundAvoidance = 0.4f;
+
+    [SerializeField, Min(0.01f), Tooltip("上方向（上り坂・めり込み回避）への足位置追従速度。")]
+    private float m_positionRiseSpeed = 20f;
+
+    [SerializeField, Min(0.01f), Tooltip("下方向への足位置追従速度。")]
+    private float m_positionFallSpeed = 14f;
+
+    [SerializeField, Min(0.01f), Tooltip("腰の上下移動の追従速度。")]
+    private float m_pelvisBlendSpeed = 14f;
+
+    [SerializeField, Min(0.01f), Tooltip("坂道に対する足首角度補正の追従速度。")]
+    private float m_rotationBlendSpeed = 12f;
+
+    [SerializeField, Min(0.01f), Tooltip("接地と振り抜きの切り替わりを滑らかにする補間速度。")]
+    private float m_swingBlendSpeed = 10f;
+
+    [Header("震え・カクつき防止設定")]
+    [SerializeField, Range(0f, 0.015f), Tooltip("待機中などの微小な高さ揺れを無視するデッドゾーン（メートル）。")]
+    private float m_offsetDeadzone = 0.003f;
+
+    [SerializeField, Range(0f, 6f), Tooltip("移動中の微小な地面法線ノイズを無視するデッドゾーン（度）。")]
+    private float m_normalDeadzoneAngle = 1.5f;
+
+    [SerializeField, Range(30f, 540f), Tooltip("足首が坂道傾斜へ追従する最大角速度（度/秒）。")]
+    private float m_maxAnkleAngularSpeed = 160f;
+
+    [SerializeField, Min(0.1f), Tooltip("膝の曲がる方向を滑らかに保つ補間速度。")]
+    private float m_kneePoleBlendSpeed = 10f;
+
+    [Header("関節の破綻防止設定")]
+    [SerializeField, Range(10f, 75f), Tooltip("地面および足首角度として許容する最大傾斜角（度）。")]
+    private float m_maxSlopeAngle = 55f;
+
+    [SerializeField, Range(10f, 150f), Tooltip("アニメーション姿勢から IK が追加で曲げてよい膝角度の上限（度）。")]
+    private float m_maxKneeAddedBend = 135f;
+
+    [SerializeField, Range(10f, 120f), Tooltip("アニメーション姿勢から許容する股関節の追加回転角（度）。")]
+    private float m_maxHipCorrection = 85f;
+
+    [SerializeField, Range(1f, 30f), Tooltip("各角度上限の手前で補正を滑らかに弱める範囲（度）。")]
+    private float m_angleFadeRange = 12f;
+
+    [Header("デバッグ")]
+    [SerializeField, Tooltip("選択時に Scene ビューへ IK 適用後の足裏最下点・地面ヒット点・法線を描画します。")]
+    private bool m_showDebugGizmos = true;
+
+    [SerializeField, Tooltip("実行時の現在適用中腰オフセット（確認専用）。")]
+    private float m_debugAppliedPelvisOffset;
+
+    [SerializeField, Tooltip("実行時の左脚診断情報（確認専用）。")]
+    private LegDebugInfo m_leftLegDebug;
+
+    [SerializeField, Tooltip("実行時の右脚診断情報（確認専用）。")]
+    private LegDebugInfo m_rightLegDebug;
+
+    /// <summary>腰（Pelvis）ボーン。</summary>
+    private Transform m_pelvisTransform;
+
+    /// <summary>IK 適用前の腰ローカル位置。</summary>
+    private Vector3 m_savedPelvisLocalPosition;
+
+    /// <summary>現在フレームで腰位置を書き込んだかどうか。</summary>
+    private bool m_isPelvisApplied;
+
+    /// <summary>現在適用中の腰の上下オフセット。</summary>
+    private float m_currentPelvisOffset;
+
+    /// <summary>プレイヤーのカプセルコライダー。</summary>
+    private CapsuleCollider m_capsuleCollider;
+
+    /// <summary>プレイヤーの接地監視コンポーネント。</summary>
+    private PlayerMonitor m_playerMonitor;
+
+    /// <summary>プレイヤーの移動モーターコンポーネント。</summary>
+    private PlayerMotor m_playerMotor;
+
+    /// <summary>前フレームまでの累積段差昇降量。</summary>
+    private float m_lastStepHeight;
+
+    /// <summary>接地猶予タイマーの残り時間。</summary>
+    private float m_groundGraceTimer;
+
+    /// <summary>現在の全体ウェイト。</summary>
+    private float m_currentMasterWeight;
+
+    /// <summary>目標の全体ウェイト。</summary>
+    private float m_targetMasterWeight;
+
+    /// <summary>左脚の個別ウェイト。</summary>
+    private float m_leftLegWeight = 1f;
+
+    /// <summary>右脚の個別ウェイト。</summary>
+    private float m_rightLegWeight = 1f;
+
+    /// <summary>左脚の 2-Bone IK ソルバー。</summary>
+    private TwoBoneLegIkSolver m_leftLegSolver;
+
+    /// <summary>右脚の 2-Bone IK ソルバー。</summary>
+    private TwoBoneLegIkSolver m_rightLegSolver;
+
+    /// <summary>左脚の地面サンプラー。</summary>
+    private readonly FootGroundSampler m_leftSampler = new FootGroundSampler();
+
+    /// <summary>右脚の地面サンプラー。</summary>
+    private readonly FootGroundSampler m_rightSampler = new FootGroundSampler();
+
+    /// <summary>左脚の直近サンプリング結果。</summary>
+    private FootGroundSampler.SampleResult m_lastLeftSample = FootGroundSampler.SampleResult.CreateEmpty();
+
+    /// <summary>右脚の直近サンプリング結果。</summary>
+    private FootGroundSampler.SampleResult m_lastRightSample = FootGroundSampler.SampleResult.CreateEmpty();
+
+    /// <summary>IK 適用後の左足裏最下点（デバッグ描画用）。</summary>
+    private Vector3 m_solvedLeftLowestPoint;
+
+    /// <summary>IK 適用後の右足裏最下点（デバッグ描画用）。</summary>
+    private Vector3 m_solvedRightLowestPoint;
+
+    /// <summary>現在適用されている全体ウェイトを取得します。</summary>
+    public float CurrentMasterWeight => m_currentMasterWeight;
+
+    /// <summary>現在設定されている位置 IK ウェイトを取得します。</summary>
+    public float PositionWeight => m_positionWeight;
+
+    /// <summary>現在設定されている足首角度 IK ウェイトを取得します。</summary>
+    public float RotationWeight => m_rotationWeight;
+
+    /// <summary>現在適用中の腰の上下オフセットを取得します。</summary>
+    public float CurrentPelvisOffset => m_currentPelvisOffset;
+
+    /// <summary>直近の左脚位置 IK 安全重みを取得します。</summary>
+    public float LastLeftSafeWeight => m_leftLegSolver != null ? m_leftLegSolver.LastPositionSafeWeight : 1f;
+
+    /// <summary>直近の右脚位置 IK 安全重みを取得します。</summary>
+    public float LastRightSafeWeight => m_rightLegSolver != null ? m_rightLegSolver.LastPositionSafeWeight : 1f;
+
+    /// <summary>
+    /// 起動時に必要コンポーネントと脚ボーンを解決します。
+    /// </summary>
     private void Awake()
     {
-        m_capsule = GetComponent<CapsuleCollider>();
-        m_monitor = GetComponent<PlayerMonitor>();
-        m_motor = GetComponent<PlayerMotor>();
-        m_lastStepHeight = m_motor ? m_motor.TotalStepHeight : 0f;
-        // 実際に描画されるメッシュにバインドされた骨から脚を特定する。
-        foreach (var mesh in GetComponentsInChildren<SkinnedMeshRenderer>())
+        m_capsuleCollider = GetComponent<CapsuleCollider>();
+        m_playerMonitor = GetComponent<PlayerMonitor>();
+        m_playerMotor = GetComponent<PlayerMotor>();
+
+        m_targetMasterWeight = m_masterWeight;
+        m_currentMasterWeight = m_masterWeight;
+        m_lastStepHeight = m_playerMotor != null ? m_playerMotor.TotalStepHeight : 0f;
+
+        if (!ResolveRigBones())
         {
-            foreach (Transform bone in mesh.bones)
-            {
-                if (!bone) continue;
-                if (bone.name == "Ankle_L") m_left = new Leg(bone, "L");
-                if (bone.name == "Ankle_R") m_right = new Leg(bone, "R");
-            }
-            if (m_capsule && m_monitor && m_left?.IsValid == true && m_right?.IsValid == true)
-            {
-                m_pelvis = m_left.Hip.parent;
-                if (m_pelvis && m_pelvis != transform && m_right.Hip.IsChildOf(m_pelvis)) return;
-            }
+            Debug.LogWarning("PlayerFootIK: PlayerMonitor、CapsuleCollider、または脚ボーンが見つかりません。", this);
+            enabled = false;
+            return;
         }
-        Debug.LogWarning("PlayerFootIK: PlayerMonitor または脚ボーンが見つかりません。", this);
-        enabled = false;
+
+        CheckAnimatorUpdateMode();
     }
 
-    /// <summary>初期姿勢の刃の頂点から左右の接地点を取得します。</summary>
+    /// <summary>
+    /// 初期姿勢の刃メッシュから左右の接地点をキャッシュします。
+    /// </summary>
     private void Start()
     {
-        foreach (var registry in GetComponentsInChildren<MeshReferenceRegistry>(true))
-        {
-            if (registry.TryGetRenderer("Chainsaw_Left", out var left) && left is SkinnedMeshRenderer leftMesh)
-                m_left.CacheBlade(leftMesh, transform.forward);
-            if (registry.TryGetRenderer("Chainsaw_Right", out var right) && right is SkinnedMeshRenderer rightMesh)
-                m_right.CacheBlade(rightMesh, transform.forward);
-        }
-        if (m_left.BladePoints == null || m_right.BladePoints == null)
-            Debug.LogWarning("PlayerFootIK: Blade の参照がない足は靴底で接地します。", this);
+        CacheBladePointsFromRegistry();
     }
 
-    /// <summary>前回の補正をアニメーション評価前に解除します。</summary>
-    private void Update()
-    {
-        RestorePelvis();
-        m_left.Restore();
-        m_right.Restore();
-    }
-
-    /// <summary>脚ごとに地形を検出して姿勢を更新します。</summary>
-    private void LateUpdate()
-    {
-        float left = SampleFoot(m_left, out Vector3 leftNormal);
-        float right = SampleFoot(m_right, out Vector3 rightNormal);
-        float blend = 1f - Mathf.Exp(-m_blendSpeed * Time.deltaTime);
-        float stepHeight = m_motor ? m_motor.TotalStepHeight : m_lastStepHeight;
-        float stepDelta = stepHeight - m_lastStepHeight;
-        m_lastStepHeight = stepHeight;
-        // 本体が段差移動したフレームは古い足目標を残さず再計算する。
-        float positionBlend = stepDelta > 0f ? 1f : blend;
-        left = m_left.FilterOffset(left, positionBlend);
-        right = m_right.FilterOffset(right, positionBlend);
-        // 同じ補間済み目標から腰と両脚を解く。腰と脚で二重に遅延させない。
-        m_pelvisOffset = Mathf.Min(0f, Mathf.Min(left, right));
-        m_pelvisPose = m_pelvis.localPosition;
-        m_pelvis.position += Vector3.up * m_pelvisOffset;
-        m_pelvisApplied = true;
-        m_left.Solve(left - m_pelvisOffset, leftNormal, blend, transform.forward);
-        m_right.Solve(right - m_pelvisOffset, rightNormal, blend, transform.forward);
-        // 両脚と腰に同じ重みを適用し、片脚だけ解除して腰が沈むことを防ぐ。
-        float safeWeight = Mathf.Min(
-            m_left.GetSafeWeight(m_maxKneeBend, m_maxAnkleCorrection, m_maxHipCorrection, m_angleFadeRange),
-            m_right.GetSafeWeight(m_maxKneeBend, m_maxAnkleCorrection, m_maxHipCorrection, m_angleFadeRange));
-        m_pelvis.localPosition = Vector3.Lerp(m_pelvisPose, m_pelvis.localPosition, safeWeight);
-        m_left.ApplyWeight(safeWeight);
-        m_right.ApplyWeight(safeWeight);
-    }
-
-    /// <summary>停止時に元の姿勢を戻します。</summary>
-    private void OnDisable()
-    {
-        RestorePelvis();
-        m_left?.Restore();
-        m_right?.Restore();
-        m_pelvisOffset = 0f;
-    }
-
-    /// <summary>無効期間の段差移動を再有効化時に持ち越さないようにします。</summary>
+    /// <summary>
+    /// 有効化時に段差昇降の履歴を同期します。
+    /// </summary>
     private void OnEnable()
     {
-        if (m_motor) m_lastStepHeight = m_motor.TotalStepHeight;
+        if (m_playerMotor != null)
+        {
+            m_lastStepHeight = m_playerMotor.TotalStepHeight;
+        }
     }
 
-    /// <summary>足の持ち上げ量を残しながら地面の高さと傾きを反映します。</summary>
-    private float SampleFoot(Leg leg, out Vector3 normal)
+    /// <summary>
+    /// 無効化時に元のアニメーション姿勢を復元します。
+    /// </summary>
+    private void OnDisable()
     {
-        normal = Vector3.up;
-        if (!m_monitor.IsGrounded && !m_monitor.HasGroundContact) return 0f;
-        Vector3 ankle = leg.Ankle.position;
-        Vector3 toe = leg.Toes ? leg.Toes.position : ankle + transform.forward * m_heelLength;
-        Vector3 direction = Vector3.ProjectOnPlane(toe - ankle, Vector3.up).normalized;
-        Vector3 heel = ankle - direction * m_heelLength;
-        Vector3 side = Vector3.Cross(Vector3.up, direction) * m_soleHalfWidth;
-        float soleY = ankle.y - m_footSoleOffset;
-        float requested = float.NegativeInfinity;
-        for (int i = 0; i < 5; i++)
-        {
-            Vector3 point = i == 4 ? (heel + toe) * .5f : (i < 2 ? heel : toe) + ((i & 1) == 0 ? side : -side);
-            point.y = soleY;
-            if (leg.BladePoints != null)
-                point = leg.Ankle.TransformPoint(leg.BladePoints[i]);
-            if (TryProbe(point, out RaycastHit hit) && hit.point.y - point.y > requested)
-            {
-                requested = hit.point.y - point.y;
-                normal = hit.normal;
-            }
-        }
-        if (float.IsNegativeInfinity(requested)) return 0f;
-        float offset = Mathf.Clamp(requested, -m_maxCorrection, m_maxCorrection);
-        float swing = Mathf.InverseLerp(m_contactHeight, m_contactHeight + m_maxCorrection,
-            soleY - m_capsule.bounds.min.y);
-        return offset < 0f ? offset * (1f - swing) : offset;
+        RestoreAllPoses();
+        ResetRuntimeState();
     }
 
-    /// <summary>前フレームで下げた腰の位置をアニメーション評価前に戻します。</summary>
-    private void RestorePelvis()
+    /// <summary>
+    /// アニメーション評価前に前フレームの IK 補正を解除します。
+    /// </summary>
+    private void Update()
     {
-        if (!m_pelvisApplied) return;
-        m_pelvis.localPosition = m_pelvisPose;
-        m_pelvisApplied = false;
+        RestoreAllPoses();
     }
 
-    /// <summary>足裏のサンプル位置から Ground の上面を検出します。</summary>
-    private bool TryProbe(Vector3 point, out RaycastHit hit)
+    /// <summary>
+    /// アニメーション評価後に段差と坂道へ合わせた脚姿勢を計算します。
+    /// </summary>
+    private void LateUpdate()
     {
-        return Physics.Raycast(point + Vector3.up * m_rayStartHeight, Vector3.down, out hit,
-            m_rayStartHeight + m_rayDistance, m_groundLayerMask, QueryTriggerInteraction.Ignore);
+        UpdateMasterWeight();
+
+        if (m_currentMasterWeight <= MIN_ACTIVE_WEIGHT)
+        {
+            m_currentPelvisOffset = 0f;
+            return;
+        }
+
+        // 接地状態の猶予タイマーを更新する。
+        bool isGroundedNow = UpdateGroundGraceTimer();
+
+        // 段差昇降が発生した場合はフィルタ済みオフセットを連続的にシフトする。
+        HandleStepHeightShift();
+
+        // 左右それぞれの有効な位置・角度ウェイトを算出する。
+        float leftPositionWeight = m_currentMasterWeight * m_positionWeight * m_leftLegWeight;
+        float rightPositionWeight = m_currentMasterWeight * m_positionWeight * m_rightLegWeight;
+        float leftRotationWeight = m_currentMasterWeight * m_rotationWeight * m_leftLegWeight;
+        float rightRotationWeight = m_currentMasterWeight * m_rotationWeight * m_rightLegWeight;
+
+        // 回転後の刃座標を考慮した左右の地面サンプリングを行う。
+        float capsuleBottomY = m_capsuleCollider.bounds.min.y;
+        m_lastLeftSample = SampleFootIfGrounded(m_leftSampler, m_leftLegSolver, isGroundedNow, capsuleBottomY, leftRotationWeight);
+        m_lastRightSample = SampleFootIfGrounded(m_rightSampler, m_rightLegSolver, isGroundedNow, capsuleBottomY, rightRotationWeight);
+
+        // 足位置・法線・振り抜き係数・膝ポールの補間率を算出する。
+        float deltaTime = Time.deltaTime;
+        float positionRiseBlend = CalculateExponentialBlend(m_positionRiseSpeed, deltaTime);
+        float positionFallBlend = CalculateExponentialBlend(m_positionFallSpeed, deltaTime);
+        float rotationBlend = CalculateExponentialBlend(m_rotationBlendSpeed, deltaTime);
+        float swingBlend = CalculateExponentialBlend(m_swingBlendSpeed, deltaTime);
+        float kneePoleBlend = CalculateExponentialBlend(m_kneePoleBlendSpeed, deltaTime);
+
+        Vector3 leftTargetNormal = m_lastLeftSample.HasHit ? m_lastLeftSample.GroundNormal : Vector3.up;
+        Vector3 rightTargetNormal = m_lastRightSample.HasHit ? m_lastRightSample.GroundNormal : Vector3.up;
+
+        m_leftLegSolver.UpdateFilteredTargets(
+            m_lastLeftSample.HeightOffset,
+            leftTargetNormal,
+            m_lastLeftSample.SwingFactor,
+            m_offsetDeadzone,
+            m_normalDeadzoneAngle,
+            m_maxAnkleAngularSpeed,
+            positionRiseBlend,
+            positionFallBlend,
+            rotationBlend,
+            swingBlend,
+            deltaTime);
+
+        m_rightLegSolver.UpdateFilteredTargets(
+            m_lastRightSample.HeightOffset,
+            rightTargetNormal,
+            m_lastRightSample.SwingFactor,
+            m_offsetDeadzone,
+            m_normalDeadzoneAngle,
+            m_maxAnkleAngularSpeed,
+            positionRiseBlend,
+            positionFallBlend,
+            rotationBlend,
+            swingBlend,
+            deltaTime);
+
+        // アニメーション直後の姿勢を保存する。
+        m_savedPelvisLocalPosition = m_pelvisTransform.localPosition;
+        m_isPelvisApplied = true;
+        m_leftLegSolver.CaptureBasePose();
+        m_rightLegSolver.CaptureBasePose();
+
+        // 腰の目標下げ量を独立した滑らかな補間で追従させる。
+        float desiredPelvisOffset = CalculateDesiredPelvisOffset(leftPositionWeight, rightPositionWeight);
+        float pelvisBlend = CalculateExponentialBlend(m_pelvisBlendSpeed, deltaTime);
+        m_currentPelvisOffset = Mathf.Lerp(m_currentPelvisOffset, desiredPelvisOffset, pelvisBlend);
+
+        // 腰を適用したうえで左右の 2-Bone 位置 IK を解く。
+        float appliedPelvisOffset = m_currentPelvisOffset;
+        ApplyPelvisAndSolveLegPositions(appliedPelvisOffset, leftPositionWeight, rightPositionWeight, kneePoleBlend);
+
+        // 接地している側の脚が極端な角度上限に達した場合のみ腰下げ量を安全側へ戻して再解決する。
+        float leftPelvisSafe = Mathf.Lerp(1f, m_leftLegSolver.LastPositionSafeWeight, 1f - m_leftLegSolver.SmoothedSwingFactor);
+        float rightPelvisSafe = Mathf.Lerp(1f, m_rightLegSolver.LastPositionSafeWeight, 1f - m_rightLegSolver.SmoothedSwingFactor);
+        float pelvisSafeWeight = Mathf.Min(leftPelvisSafe, rightPelvisSafe);
+
+        if (pelvisSafeWeight < 1f && Mathf.Abs(appliedPelvisOffset) > MIN_ACTIVE_WEIGHT)
+        {
+            appliedPelvisOffset *= pelvisSafeWeight;
+            ApplyPelvisAndSolveLegPositions(appliedPelvisOffset, leftPositionWeight, rightPositionWeight, kneePoleBlend);
+        }
+
+        // 確定した脚姿勢に対して坂道に合わせた足首角度を適用する。
+        m_leftLegSolver.SolveAnkleRotationIk(
+            m_maxSlopeAngle,
+            m_angleFadeRange,
+            leftRotationWeight);
+
+        m_rightLegSolver.SolveAnkleRotationIk(
+            m_maxSlopeAngle,
+            m_angleFadeRange,
+            rightRotationWeight);
+
+        // デバッグ描画と Inspector 診断情報を更新する。
+        UpdateDebugDiagnostics(appliedPelvisOffset);
     }
 
-    /// <summary>片脚の骨参照と補正前の姿勢を保持します。</summary>
-    private sealed class Leg
+    /// <summary>
+    /// IK 全体の有効・無効を切り替えます。
+    /// </summary>
+    /// <param name="isEnabled">true で有効化、false で無効化します。</param>
+    /// <param name="isImmediate">true の場合は補間せず即座に切り替えます。</param>
+    public void SetIkEnabled(bool isEnabled, bool isImmediate = false)
     {
-        private readonly Transform m_hip, m_knee;
-        public Vector3[] BladePoints { get; private set; }
+        SetMasterWeight(isEnabled ? 1f : 0f, isImmediate);
+    }
 
-        /// <summary>刃を前後に五分割し、各区間の最下点を足首座標に保存します。</summary>
-        public void CacheBlade(SkinnedMeshRenderer renderer, Vector3 forward)
+    /// <summary>
+    /// IK 全体の目標ウェイトを設定します。
+    /// </summary>
+    /// <param name="weight">目標ウェイト（0〜1）。</param>
+    /// <param name="isImmediate">true の場合は補間せず即座に反映します。</param>
+    public void SetMasterWeight(float weight, bool isImmediate = false)
+    {
+        float clamped = Mathf.Clamp01(weight);
+        m_masterWeight = clamped;
+        m_targetMasterWeight = clamped;
+
+        if (isImmediate)
         {
-            const int COUNT = 5;
-            if (!renderer.sharedMesh || renderer.sharedMesh.vertexCount == 0) return;
-            var mesh = new Mesh();
-            renderer.BakeMesh(mesh, false);
-            var vertices = mesh.vertices;
-            Object.Destroy(mesh);
-            float min = float.PositiveInfinity, max = float.NegativeInfinity;
-            int lowest = 0;
-            for (int i = 0; i < vertices.Length; i++)
+            m_currentMasterWeight = clamped;
+        }
+    }
+
+    /// <summary>
+    /// 段差による足位置・腰高さ補正のウェイトを設定します。
+    /// </summary>
+    /// <param name="weight">位置補正ウェイト（0〜1）。</param>
+    public void SetPositionWeight(float weight)
+    {
+        m_positionWeight = Mathf.Clamp01(weight);
+    }
+
+    /// <summary>
+    /// 坂道に合わせた足首角度補正のウェイトを設定します。
+    /// </summary>
+    /// <param name="weight">角度補正ウェイト（0〜1）。</param>
+    public void SetRotationWeight(float weight)
+    {
+        m_rotationWeight = Mathf.Clamp01(weight);
+    }
+
+    /// <summary>
+    /// 指定した片脚の個別ウェイトを設定します。
+    /// </summary>
+    /// <param name="side">対象の脚。</param>
+    /// <param name="weight">個別ウェイト（0〜1）。</param>
+    public void SetLegWeight(FootSide side, float weight)
+    {
+        float clamped = Mathf.Clamp01(weight);
+        if (side == FootSide.FOOT_LEFT)
+        {
+            m_leftLegWeight = clamped;
+        }
+        else
+        {
+            m_rightLegWeight = clamped;
+        }
+    }
+
+    /// <summary>
+    /// 指定した脚の個別ウェイトを取得します。
+    /// </summary>
+    /// <param name="side">対象の脚。</param>
+    /// <returns>指定した脚の個別ウェイト（0〜1）。</returns>
+    public float GetLegWeight(FootSide side)
+    {
+        return side == FootSide.FOOT_LEFT ? m_leftLegWeight : m_rightLegWeight;
+    }
+
+    /// <summary>
+    /// 子階層の SkinnedMeshRenderer から左右の脚ボーンと腰ボーンを解決します。
+    /// </summary>
+    /// <returns>
+    /// true：すべての必須参照を解決できました。
+    /// false：必須コンポーネントまたはボーンが不足しています。
+    /// </returns>
+    private bool ResolveRigBones()
+    {
+        if (m_capsuleCollider == null || m_playerMonitor == null)
+        {
+            return false;
+        }
+
+        SkinnedMeshRenderer[] skinnedMeshes = GetComponentsInChildren<SkinnedMeshRenderer>();
+        foreach (SkinnedMeshRenderer skinnedMesh in skinnedMeshes)
+        {
+            if (skinnedMesh == null || skinnedMesh.bones == null)
             {
-                vertices[i] = renderer.transform.TransformPoint(vertices[i]);
-                float distance = Vector3.Dot(vertices[i] - Ankle.position, forward);
-                min = Mathf.Min(min, distance);
-                max = Mathf.Max(max, distance);
-                if (vertices[i].y < vertices[lowest].y) lowest = i;
+                continue;
             }
-            var indices = new int[COUNT] { -1, -1, -1, -1, -1 };
-            for (int i = 0; i < vertices.Length; i++)
+
+            foreach (Transform bone in skinnedMesh.bones)
             {
-                float distance = Vector3.Dot(vertices[i] - Ankle.position, forward);
-                int bin = Mathf.Min(COUNT - 1, (int)(COUNT * Mathf.InverseLerp(min, max, distance)));
-                if (indices[bin] < 0 || vertices[i].y < vertices[indices[bin]].y) indices[bin] = i;
+                if (bone == null)
+                {
+                    continue;
+                }
+
+                if (bone.name == LEFT_ANKLE_BONE_NAME)
+                {
+                    m_leftLegSolver = new TwoBoneLegIkSolver(bone, LEFT_SUFFIX);
+                }
+                else if (bone.name == RIGHT_ANKLE_BONE_NAME)
+                {
+                    m_rightLegSolver = new TwoBoneLegIkSolver(bone, RIGHT_SUFFIX);
+                }
             }
-            BladePoints = new Vector3[COUNT];
-            for (int i = 0; i < COUNT; i++)
-                BladePoints[i] = Ankle.InverseTransformPoint(vertices[indices[i] < 0 ? lowest : indices[i]]);
-        }
 
-        public Transform Hip => m_hip;
-        public Transform Ankle { get; }
-        public Transform Toes { get; }
-        public bool IsValid => m_hip && m_knee && Ankle;
-        private Quaternion m_hipPose, m_kneePose, m_anklePose;
-        private bool m_applied;
-        private float m_offset;
-        private Vector3 m_normal = Vector3.up;
-
-        public Leg(Transform ankle, string side)
-        {
-            Ankle = ankle;
-            Toes = ankle.Find($"Toes_{side}");
-            for (Transform parent = ankle.parent; parent; parent = parent.parent)
+            if (m_leftLegSolver != null && m_leftLegSolver.IsValid &&
+                m_rightLegSolver != null && m_rightLegSolver.IsValid)
             {
-                if (parent.name == $"Knee_{side}") m_knee = parent;
-                if (parent.name == $"Hip_{side}") { m_hip = parent; break; }
+                Transform candidatePelvis = m_leftLegSolver.HipTransform.parent;
+                if (candidatePelvis != null &&
+                    candidatePelvis != transform &&
+                    m_rightLegSolver.HipTransform.IsChildOf(candidatePelvis))
+                {
+                    m_pelvisTransform = candidatePelvis;
+                    return true;
+                }
             }
         }
 
-        /// <summary>腰と脚で共通に使う足の高さ補正を一度だけ補間します。</summary>
-        public float FilterOffset(float offset, float blend)
+        return false;
+    }
+
+    /// <summary>
+    /// Animator の UpdateMode が Fixed になっていないか確認し、問題があれば警告します。
+    /// </summary>
+    private void CheckAnimatorUpdateMode()
+    {
+        Animator animator = GetComponentInChildren<Animator>();
+        if (animator != null && animator.updateMode == AnimatorUpdateMode.Fixed)
         {
-            m_offset = Mathf.Lerp(m_offset, offset, blend);
-            return m_offset;
+            Debug.LogWarning("PlayerFootIK: Animator の UpdateMode が Fixed になっています。カクつきの原因になるため Normal を推奨します。", this);
+        }
+    }
+
+    /// <summary>
+    /// MeshReferenceRegistry から左右の刃メッシュを取得して接地点をキャッシュします。
+    /// </summary>
+    private void CacheBladePointsFromRegistry()
+    {
+        MeshReferenceRegistry[] registries = GetComponentsInChildren<MeshReferenceRegistry>(true);
+        foreach (MeshReferenceRegistry registry in registries)
+        {
+            if (registry == null)
+            {
+                continue;
+            }
+
+            if (!m_leftSampler.HasBladeCache &&
+                registry.TryGetRenderer(LEFT_BLADE_KEY, out Renderer leftRenderer) &&
+                leftRenderer is SkinnedMeshRenderer leftSkinnedMesh)
+            {
+                m_leftSampler.CacheBladePoints(leftSkinnedMesh, m_leftLegSolver.AnkleTransform, transform.forward);
+            }
+
+            if (!m_rightSampler.HasBladeCache &&
+                registry.TryGetRenderer(RIGHT_BLADE_KEY, out Renderer rightRenderer) &&
+                rightRenderer is SkinnedMeshRenderer rightSkinnedMesh)
+            {
+                m_rightSampler.CacheBladePoints(rightSkinnedMesh, m_rightLegSolver.AnkleTransform, transform.forward);
+            }
         }
 
-        /// <summary>脚の長さと現在の膝の曲がる方向から目標姿勢を求めます。</summary>
-        public void Solve(float offset, Vector3 normal, float blend, Vector3 forward)
+        if (!m_leftSampler.HasBladeCache || !m_rightSampler.HasBladeCache)
         {
-            m_normal = Vector3.Slerp(m_normal, normal, blend);
-            Vector3 target = Ankle.position + Vector3.up * offset;
-            Vector3 upper = m_knee.position - m_hip.position;
-            Vector3 lower = Ankle.position - m_knee.position;
-            Vector3 axis = (target - m_hip.position).normalized;
-            const float EPSILON = .0001f;
-            if (axis == Vector3.zero || Mathf.Min(upper.magnitude, lower.magnitude) <= EPSILON) return;
-            float reach = Mathf.Clamp(Vector3.Distance(target, m_hip.position),
-                Mathf.Abs(upper.magnitude - lower.magnitude) + EPSILON, upper.magnitude + lower.magnitude - EPSILON);
-            float along = (upper.sqrMagnitude - lower.sqrMagnitude + reach * reach) / (2f * reach);
-            Vector3 bend = Vector3.ProjectOnPlane(upper, axis);
-            if (bend.sqrMagnitude < EPSILON * EPSILON) bend = Vector3.ProjectOnPlane(forward, axis);
-            Vector3 thigh = axis * along + bend.normalized * Mathf.Sqrt(Mathf.Max(0f, upper.sqrMagnitude - along * along));
-            m_hipPose = m_hip.localRotation;
-            m_kneePose = m_knee.localRotation;
-            m_anklePose = Ankle.localRotation;
-            Quaternion footRotation = Ankle.rotation;
-            m_hip.rotation = Quaternion.FromToRotation(upper, thigh) * m_hip.rotation;
-            m_knee.rotation = Quaternion.FromToRotation(Ankle.position - m_knee.position,
-                m_hip.position + axis * reach - m_knee.position) * m_knee.rotation;
-            Ankle.rotation = Quaternion.FromToRotation(Vector3.up, m_normal) * footRotation;
-            m_applied = true;
+            Debug.LogWarning("PlayerFootIK: Blade の参照がない足は靴底で接地します。", this);
+        }
+    }
+
+    /// <summary>
+    /// 全体ウェイトを目標値へ滑らかに補間します。
+    /// </summary>
+    private void UpdateMasterWeight()
+    {
+        m_targetMasterWeight = Mathf.Clamp01(m_masterWeight);
+        float blend = CalculateExponentialBlend(m_weightFadeSpeed, Time.deltaTime);
+        m_currentMasterWeight = Mathf.Lerp(m_currentMasterWeight, m_targetMasterWeight, blend);
+    }
+
+    /// <summary>
+    /// 接地猶予タイマーを更新し、IK を有効にする接地状態かどうかを返します。
+    /// </summary>
+    /// <returns>
+    /// true：接地中または接地猶予時間内です。
+    /// false：空中状態です。
+    /// </returns>
+    private bool UpdateGroundGraceTimer()
+    {
+        if (m_playerMonitor.IsGrounded || m_playerMonitor.HasGroundContact)
+        {
+            m_groundGraceTimer = m_groundGraceTime;
+            return true;
         }
 
-        /// <summary>前回書き込む直前のローカル回転を復元します。</summary>
-        public void Restore()
+        if (m_groundGraceTimer > 0f)
         {
-            if (!m_applied) return;
-            m_hip.localRotation = m_hipPose;
-            m_knee.localRotation = m_kneePose;
-            Ankle.localRotation = m_anklePose;
-            m_applied = false;
+            m_groundGraceTimer = Mathf.Max(0f, m_groundGraceTimer - Time.deltaTime);
+            return m_groundGraceTimer > 0f;
         }
 
-        /// <summary>膝の曲げ角と股関節・足首の追加回転から安全な補正の重みを求めます。</summary>
-        public float GetSafeWeight(float kneeLimit, float ankleLimit, float hipLimit, float fadeRange)
+        return false;
+    }
+
+    /// <summary>
+    /// 段差昇降によって本体が大きく上がったフレームで、ワールド空間上の足位置が跳ねないようオフセットをシフトします。
+    /// </summary>
+    private void HandleStepHeightShift()
+    {
+        if (m_playerMotor == null)
         {
-            if (!m_applied) return 0f;
-            float kneeBend = Vector3.Angle(m_knee.position - m_hip.position, Ankle.position - m_knee.position);
-            float ankleChange = Quaternion.Angle(m_anklePose, Ankle.localRotation);
-            float hipChange = Quaternion.Angle(m_hipPose, m_hip.localRotation);
-            float kneeWeight = GetAngleWeight(kneeBend, kneeLimit, fadeRange);
-            float ankleWeight = GetAngleWeight(ankleChange, ankleLimit, fadeRange);
-            return Mathf.Min(kneeWeight, Mathf.Min(ankleWeight, GetAngleWeight(hipChange, hipLimit, fadeRange)));
+            return;
         }
 
-        /// <summary>上限付近では滑らかに補正を弱め、上限以上ではゼロを返します。</summary>
-        private static float GetAngleWeight(float angle, float limit, float fadeRange)
+        float currentStepHeight = m_playerMotor.TotalStepHeight;
+        float stepDelta = currentStepHeight - m_lastStepHeight;
+        m_lastStepHeight = currentStepHeight;
+
+        if (stepDelta >= STEP_SHIFT_THRESHOLD)
         {
-            float start = Mathf.Max(0f, limit - fadeRange);
-            return 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(start, limit, angle));
+            m_leftLegSolver.ShiftFilteredOffset(-stepDelta, m_maxCorrection);
+            m_rightLegSolver.ShiftFilteredOffset(-stepDelta, m_maxCorrection);
+            m_currentPelvisOffset = Mathf.Clamp(m_currentPelvisOffset - stepDelta, -m_maxPelvisDrop, 0f);
+        }
+    }
+
+    /// <summary>
+    /// 接地中の場合のみ指定脚の地面サンプリングを実行します。
+    /// </summary>
+    private FootGroundSampler.SampleResult SampleFootIfGrounded(
+        FootGroundSampler sampler,
+        TwoBoneLegIkSolver solver,
+        bool isGrounded,
+        float capsuleBottomY,
+        float effectiveRotationWeight)
+    {
+        if (!isGrounded || solver == null || !solver.IsValid)
+        {
+            return FootGroundSampler.SampleResult.CreateEmpty();
         }
 
-        /// <summary>計算した姿勢をアニメーション姿勢へ重み付けして戻します。</summary>
-        public void ApplyWeight(float weight)
+        return sampler.SampleGround(
+            solver.AnkleTransform,
+            solver.ToesTransform,
+            transform.position,
+            transform.forward,
+            capsuleBottomY,
+            m_groundLayerMask,
+            m_rayStartHeight,
+            m_rayDistance,
+            m_footSoleOffset,
+            m_heelLength,
+            m_soleHalfWidth,
+            m_groundHeightBias,
+            m_maxCorrection,
+            m_swingStartHeight,
+            m_swingEndHeight,
+            m_swingGroundAvoidance,
+            m_maxSlopeAngle,
+            m_angleFadeRange,
+            effectiveRotationWeight,
+            solver.SmoothedNormal);
+    }
+
+    /// <summary>
+    /// 左右の目標オフセットから腰を下げる量を算出します。
+    /// </summary>
+    private float CalculateDesiredPelvisOffset(float leftPositionWeight, float rightPositionWeight)
+    {
+        float weightedLeft = m_leftLegSolver.FilteredOffset * leftPositionWeight;
+        float weightedRight = m_rightLegSolver.FilteredOffset * rightPositionWeight;
+        float lowestOffset = Mathf.Min(0f, Mathf.Min(weightedLeft, weightedRight));
+        return Mathf.Max(-m_maxPelvisDrop, lowestOffset);
+    }
+
+    /// <summary>
+    /// 腰の位置を適用したうえで左右の 2-Bone 位置 IK を解きます。
+    /// </summary>
+    private void ApplyPelvisAndSolveLegPositions(
+        float pelvisOffset,
+        float leftPositionWeight,
+        float rightPositionWeight,
+        float kneePoleBlend)
+    {
+        m_pelvisTransform.localPosition = m_savedPelvisLocalPosition;
+        m_pelvisTransform.position += Vector3.up * pelvisOffset;
+
+        float leftLegOffset = m_leftLegSolver.FilteredOffset - pelvisOffset;
+        float rightLegOffset = m_rightLegSolver.FilteredOffset - pelvisOffset;
+
+        m_leftLegSolver.SolvePositionIk(
+            leftLegOffset,
+            transform.forward,
+            kneePoleBlend,
+            m_maxKneeAddedBend,
+            m_maxHipCorrection,
+            m_angleFadeRange,
+            leftPositionWeight);
+
+        m_rightLegSolver.SolvePositionIk(
+            rightLegOffset,
+            transform.forward,
+            kneePoleBlend,
+            m_maxKneeAddedBend,
+            m_maxHipCorrection,
+            m_angleFadeRange,
+            rightPositionWeight);
+    }
+
+    /// <summary>
+    /// IK 適用後の足裏位置と診断用ステータスを更新します。
+    /// </summary>
+    private void UpdateDebugDiagnostics(float appliedPelvisOffset)
+    {
+        m_debugAppliedPelvisOffset = appliedPelvisOffset;
+
+        m_solvedLeftLowestPoint = m_leftSampler.CalculateCurrentLowestSolePoint(
+            m_leftLegSolver.AnkleTransform,
+            m_leftLegSolver.ToesTransform,
+            transform.forward,
+            m_footSoleOffset,
+            m_heelLength,
+            m_soleHalfWidth);
+
+        m_solvedRightLowestPoint = m_rightSampler.CalculateCurrentLowestSolePoint(
+            m_rightLegSolver.AnkleTransform,
+            m_rightLegSolver.ToesTransform,
+            transform.forward,
+            m_footSoleOffset,
+            m_heelLength,
+            m_soleHalfWidth);
+
+        m_leftLegDebug = BuildLegDebugInfo(m_leftSampler, m_leftLegSolver, m_lastLeftSample, m_solvedLeftLowestPoint, appliedPelvisOffset);
+        m_rightLegDebug = BuildLegDebugInfo(m_rightSampler, m_rightLegSolver, m_lastRightSample, m_solvedRightLowestPoint, appliedPelvisOffset);
+    }
+
+    /// <summary>
+    /// 片脚分の診断情報構造体を構築します。
+    /// </summary>
+    private static LegDebugInfo BuildLegDebugInfo(
+        FootGroundSampler sampler,
+        TwoBoneLegIkSolver solver,
+        FootGroundSampler.SampleResult sample,
+        Vector3 solvedLowestPoint,
+        float appliedPelvisOffset)
+    {
+        return new LegDebugInfo
         {
-            if (!m_applied) return;
-            m_hip.localRotation = Quaternion.Slerp(m_hipPose, m_hip.localRotation, weight);
-            m_knee.localRotation = Quaternion.Slerp(m_kneePose, m_knee.localRotation, weight);
-            Ankle.localRotation = Quaternion.Slerp(m_anklePose, Ankle.localRotation, weight);
+            m_hasGroundHit = sample.HasHit,
+            m_hasBladeCache = sampler.HasBladeCache,
+            m_rawHeightOffset = sample.HeightOffset,
+            m_filteredOffset = solver.FilteredOffset,
+            m_legTargetOffset = solver.FilteredOffset - appliedPelvisOffset,
+            m_swingFactor = solver.SmoothedSwingFactor,
+            m_positionSafeWeight = solver.LastPositionSafeWeight,
+            m_appliedPositionWeight = solver.LastAppliedPositionWeight,
+            m_appliedRotationWeight = solver.LastAppliedRotationWeight,
+            m_solvedAnkleYError = solver.LastSolvedAnkleYError,
+            m_soleToHitYError = sample.HasHit ? solvedLowestPoint.y - sample.HitPoint.y : 0f,
+            m_solvedKneeBend = solver.LastSolvedKneeBendAngle,
+            m_hipDelta = solver.LastHipDeltaAngle
+        };
+    }
+
+    /// <summary>
+    /// 前フレームで書き換えた腰と両脚の姿勢を復元します。
+    /// </summary>
+    private void RestoreAllPoses()
+    {
+        if (m_isPelvisApplied && m_pelvisTransform != null)
+        {
+            m_pelvisTransform.localPosition = m_savedPelvisLocalPosition;
+            m_isPelvisApplied = false;
         }
+
+        m_leftLegSolver?.RestorePose();
+        m_rightLegSolver?.RestorePose();
+    }
+
+    /// <summary>
+    /// 実行時の一時状態を初期化します。
+    /// </summary>
+    private void ResetRuntimeState()
+    {
+        m_currentPelvisOffset = 0f;
+        m_debugAppliedPelvisOffset = 0f;
+        m_groundGraceTimer = 0f;
+        m_leftLegSolver?.ResetFilterState();
+        m_rightLegSolver?.ResetFilterState();
+        m_lastLeftSample = FootGroundSampler.SampleResult.CreateEmpty();
+        m_lastRightSample = FootGroundSampler.SampleResult.CreateEmpty();
+    }
+
+    /// <summary>
+    /// フレームレートに依存しない指数補間係数を算出します。
+    /// </summary>
+    private static float CalculateExponentialBlend(float speed, float deltaTime)
+    {
+        return 1f - Mathf.Exp(-speed * deltaTime);
+    }
+
+    /// <summary>
+    /// 選択時に Scene ビューへ IK 適用後の足裏最下点・地面ヒット点・法線を描画します。
+    /// </summary>
+    private void OnDrawGizmosSelected()
+    {
+        if (!m_showDebugGizmos || !Application.isPlaying)
+        {
+            return;
+        }
+
+        DrawFootDebugGizmo(m_lastLeftSample, m_solvedLeftLowestPoint, m_leftLegSolver, Color.cyan);
+        DrawFootDebugGizmo(m_lastRightSample, m_solvedRightLowestPoint, m_rightLegSolver, Color.yellow);
+    }
+
+    /// <summary>
+    /// 片脚分のデバッグギズモを描画します。
+    /// </summary>
+    private static void DrawFootDebugGizmo(
+        FootGroundSampler.SampleResult sample,
+        Vector3 solvedLowestPoint,
+        TwoBoneLegIkSolver solver,
+        Color footColor)
+    {
+        if (!sample.HasHit || solver == null || !solver.IsValid)
+        {
+            return;
+        }
+
+        // IK 適用後の実際の足裏（刃）最下点を赤で描画する。
+        Gizmos.color = Color.red;
+        Gizmos.DrawSphere(solvedLowestPoint, DEBUG_SOLE_SPHERE_RADIUS);
+
+        // 地面のヒット点を左右色分けで描画する。
+        Gizmos.color = footColor;
+        Gizmos.DrawSphere(sample.HitPoint, DEBUG_HIT_SPHERE_RADIUS);
+        Gizmos.DrawLine(solvedLowestPoint, sample.HitPoint);
+
+        // 補間済みの地面法線を緑で描画する。
+        Gizmos.color = Color.green;
+        Gizmos.DrawRay(sample.HitPoint, solver.SmoothedNormal * DEBUG_NORMAL_LENGTH);
     }
 }
