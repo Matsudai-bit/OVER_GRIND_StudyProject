@@ -1,14 +1,21 @@
 ﻿using System;
 using MotionCurves;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 /// <summary>1クリップ分の再生と開始姿勢基準の物理変位設定。</summary>
 [Serializable]
 public sealed class S2P2GroundMotionSegment
 {
-    // 再生するAnimator Stateのフルパス。
-    [SerializeField, Tooltip("Animator Stateのフルパス（例: Base Layer.Turn_L_Start）")]
-    private string m_statePath;
+    // 開始区間から行動へ入るTrigger。反復・終了は共通AdvanceTriggerで進めます。
+    [Header("アニメーション")]
+    [SerializeField, Tooltip("開始区間のみ使用するAnimator Trigger名")]
+    private string m_startTrigger;
+
+    // 実際に再生されたStateを識別する名前。再生指示には使用しません。
+    [FormerlySerializedAs("m_statePath")]
+    [SerializeField, Tooltip("監視用State Tagまたはレイヤー内で一意のState名。旧フルパスも監視に使用可")]
+    private string m_stateIdentifier;
     // 区間の基準再生倍率。
     [SerializeField, Min(0.01f), Tooltip("アニメーション速度倍率")]
     private float m_speed = 1f;
@@ -26,8 +33,11 @@ public sealed class S2P2GroundMotionSegment
     // 回転3軸の振幅倍率。
     [SerializeField] private Vector3 m_rotationExcursionScale = Vector3.one;
 
-    /// <summary>再生するAnimator Stateのフルパス。</summary>
-    public string StatePath => m_statePath;
+    /// <summary>開始区間のTrigger名。</summary>
+    public string StartTrigger => m_startTrigger;
+
+    /// <summary>再生監視用のState識別子。</summary>
+    public string StateIdentifier => m_stateIdentifier;
     /// <summary>区間の基準再生速度倍率。</summary>
     public float Speed => m_speed;
     /// <summary>アニメーションに同期する移動・回転カーブ。</summary>
@@ -48,10 +58,10 @@ public sealed class S2P2GroundMotionSegment
     /// <returns>true：区間の設定が有効です。false：必須設定が不足しているか数値が不正です。</returns>
     public bool TryValidate(Vector3 euler, bool requireCurve, out string error)
     {
-        error = "Stateパス・速度・変位を確認してください。";
+        error = "監視State・速度・変位を確認してください。";
 
         // 必要な参照と処理条件を確認します。
-        if (string.IsNullOrWhiteSpace(m_statePath) || !MotionCurveAxis.IsFinite(m_speed) || m_speed <= 0f ||
+        if (string.IsNullOrWhiteSpace(m_stateIdentifier) || !MotionCurveAxis.IsFinite(m_speed) || m_speed <= 0f ||
             !MotionCurveEvaluator.IsFinite(m_translation) || !MotionCurveEvaluator.IsFinite(euler) ||
             !MotionCurveEvaluator.IsFinite(m_positionExcursionScale) ||
             !MotionCurveEvaluator.IsFinite(m_rotationExcursionScale)) return false;

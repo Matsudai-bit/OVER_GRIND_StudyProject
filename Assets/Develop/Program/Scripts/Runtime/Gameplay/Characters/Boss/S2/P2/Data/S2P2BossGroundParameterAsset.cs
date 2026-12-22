@@ -7,6 +7,9 @@ public sealed class S2P2BossGroundParameterAsset : ScriptableObject
     // 区間番号を設定するAnimator Intパラメータ名。
     [Header("Animator共通")]
     [SerializeField] private string m_phaseParameter = "ActionPhase";
+    // 物理終端まで完了した区間から次の区間へ進むためのTrigger。
+    [SerializeField, Tooltip("ActionPhaseと組み合わせ、区間末端で次の区間へ遷移するTrigger")]
+    private string m_advanceTrigger = "ActionAdvance";
     // 区間終了の待機上限秒数。
     [SerializeField, Min(0.1f), Tooltip("異常時のみ使用する1区間の安全上限（秒）")]
     private float m_segmentWatchdog = 30f;
@@ -53,6 +56,8 @@ public sealed class S2P2BossGroundParameterAsset : ScriptableObject
 
     /// <summary>Animatorで区間番号を管理する整数パラメータ名。</summary>
     public string PhaseParameter => m_phaseParameter;
+    /// <summary>区間更新を要求する共通Trigger。</summary>
+    public string AdvanceTrigger => m_advanceTrigger;
     /// <summary>区間の終了を待つ上限秒数。</summary>
     public float SegmentWatchdog => m_segmentWatchdog;
     /// <summary>旋回の最大反復回数。</summary>

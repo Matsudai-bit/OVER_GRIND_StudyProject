@@ -7,6 +7,8 @@ public sealed class S2P2GroundMotionRunner
 {
     // カーブの評価と物理姿勢提出の管理。
     private readonly MotionCurvePlayback m_playback = new();
+    // Triggerから実際のState再生時刻を監視する汎用セッション。
+    private readonly AnimatorTriggerPlayback m_animation = new();
     // 行動を実行するボス本体。
     private BossController m_owner;
     // 区間モーションを再生するAnimator。
@@ -19,8 +21,6 @@ public sealed class S2P2GroundMotionRunner
     private Rigidbody m_body;
     // 区間モーションを再生するAnimatorレイヤー。
     private int m_layer;
-    // Animator.Playを要求したフレーム番号。
-    private int m_requestedFrame;
     // 行動開始前に保存したAnimatorの再生速度。
     private float m_savedSpeed;
     // ランナー初期化済みか。
@@ -31,17 +31,11 @@ public sealed class S2P2GroundMotionRunner
     private const float MIN_PATH_DISTANCE_SQUARED = 0.000001f;
     // 区間再生開始からの経過秒数。
     private float m_elapsed;
-    // 要求したAnimator Stateの開始を観測したか。
-    private bool m_seen;
     // 現在区間にMotionCurveが設定されているか。
     private bool m_hasCurve;
-    // Clipが末端まで再生されたか。
-    private bool m_animationEnded;
     // 区間完了時の目標物理姿勢。
     private Pose m_endPose;
 
-    /// <summary>現在のAnimator Stateのフルパスハッシュ。</summary>
-    public int StateHash { get; private set; }
     /// <summary>現在の処理が完了したか。</summary>
     public bool IsCompleted { get; private set; }
     /// <summary>実行中に失敗が発生したか。</summary>
@@ -67,12 +61,13 @@ public sealed class S2P2GroundMotionRunner
             !m_animator.isActiveAndEnabled || m_animator.applyRootMotion ||
             m_layer < 0 || m_layer >= m_animator.layerCount) return false;
 
-        // 指定のPhaseパラメータがAnimatorに整数型で登録されているか確認します。
-        bool found = false;
-        foreach (var parameter in m_animator.parameters)
-            if (parameter.name == parameters.PhaseParameter && parameter.type == AnimatorControllerParameterType.Int)
-                found = true;
-        if (!found) return false;
+        // 区間番号と区間更新Triggerの型を確認します。
+        if (!AnimatorTriggerPlayback.HasParameter(m_animator, parameters.PhaseParameter, AnimatorControllerParameterType.Int) ||
+            !AnimatorTriggerPlayback.HasParameter(m_animator, parameters.AdvanceTrigger, AnimatorControllerParameterType.Trigger))
+        {
+            Debug.LogError($"[S2P2 Motion] AnimatorにInt {parameters.PhaseParameter} とTrigger {parameters.AdvanceTrigger} が必要です。", owner);
+            return false;
+        }
 
         // 終了時に元の速度へ戻せるように保存し、既存の水平移動を止めます。
         m_savedSpeed = m_animator.speed;
@@ -91,10 +86,10 @@ public sealed class S2P2GroundMotionRunner
     public bool CanPlay(S2P2GroundMotionSegment segment, Vector3 euler, float speed, bool requireCurve, out string error)
     {
         // 区間の再生条件とカーブの設定を検証します。
-        error = "クリップ・速度倍率・Animator Stateが未設定です。";
-        if (segment == null || !MotionCurveAxis.IsFinite(speed) || speed <= 0f ||
-            !MotionCurveAxis.IsFinite(segment.Speed * speed) ||
-            !m_animator.HasState(m_layer, Animator.StringToHash(segment.StatePath ?? string.Empty))) return false;
+        error = "区間・速度倍率・Animatorが未設定です。";
+        if (!m_initialized || m_animator == null || m_body == null || segment == null ||
+            !MotionCurveAxis.IsFinite(speed) || speed <= 0f ||
+            !MotionCurveAxis.IsFinite(segment.Speed * speed)) return false;
         if (!segment.TryValidate(euler, requireCurve, out error)) return false;
         if (segment.Curve == null) return true;
 
@@ -116,7 +111,7 @@ public sealed class S2P2GroundMotionRunner
         return true;
     }
 
-    /// <summary>Phase値を設定し、1クリップを先頭から再生します。</summary>
+    /// <summary>PhaseとTriggerを設定し、Animatorの遷移による再生を要求します。</summary>
     /// <param name="segment">再生・検証対象のアニメーション区間設定。</param>
     /// <param name="phase">再生するアニメーション区間番号。</param>
     /// <param name="euler">開始姿勢基準の回転差分（度）。</param>
@@ -132,6 +127,14 @@ public sealed class S2P2GroundMotionRunner
             return false;
         }
 
+        // 開始時だけ行動固有Triggerを使用し、以降は共通TriggerとPhaseで区間を選択します。
+        string trigger = phase == S2P2GroundAnimationPhase.START ? segment.StartTrigger : m_parameters.AdvanceTrigger;
+        if (!AnimatorTriggerPlayback.HasParameter(m_animator, trigger, AnimatorControllerParameterType.Trigger))
+        {
+            Debug.LogError($"[S2P2 Motion] Triggerが未設定または型が不正です: {trigger} / {segment.StateIdentifier}", m_owner);
+            return false;
+        }
+
         // 前区間を破棄し、現在の物理姿勢を基準に新しいカーブを開始します。
         m_playback.Cancel();
         m_hasCurve = segment.Curve != null;
@@ -143,19 +146,18 @@ public sealed class S2P2GroundMotionRunner
         m_endPose = m_hasCurve ? MotionCurveEvaluator.Evaluate(segment.Curve, start, segment.Translation, euler,
             segment.PositionExcursionScale, segment.RotationExcursionScale, 1f) : start;
 
-        // AnimatorのPhaseと速度を設定し、再生監視用の状態を初期化します。
-        StateHash = Animator.StringToHash(segment.StatePath);
+        // Phase・速度を設定してからAnimator Controllerへ遷移要求を発行します。
         m_animator.SetInteger(m_parameters.PhaseParameter, (int)phase);
         m_animator.speed = segment.Speed * speed;
-        m_requestedFrame = Time.frameCount;
-        m_seen = false;
-        m_animationEnded = false;
         m_elapsed = 0f;
         Failed = false;
         IsCompleted = false;
+        if (!m_animation.TryBegin(m_animator, m_layer, trigger, segment.StateIdentifier, out error))
+        {
+            Fail(error);
+            return false;
+        }
 
-        // 指定区間を先頭から再生します。
-        m_animator.Play(StateHash, m_layer, 0f);
         return true;
     }
 
@@ -168,38 +170,29 @@ public sealed class S2P2GroundMotionRunner
         m_elapsed += deltaTime;
         if (m_animator == null || m_body == null || m_elapsed > m_parameters.SegmentWatchdog)
         {
-            Fail("Animatorまたは物理終端の待機上限を超えました。");
+            Fail("Animatorの開始・完了または物理終端の待機上限を超えました。Trigger、ActionPhase、監視State、Transitionを確認してください。");
             return;
         }
 
-        // Play直後の古いStateInfoを参照しない。
-        if (Time.frameCount == m_requestedFrame) return;
-
-        // 実際に再生されたClipの時刻を使用し、想定外の遷移やループを検出します。
-        if (!m_animationEnded)
+        // 実際の遷移先Stateが再生されるまで待機し、ブレンド中も再生時刻を追跡します。
+        var status = m_animation.Poll(out float normalizedTime, out string error);
+        if (status == AnimatorTriggerPlayback.Status.FAILED)
         {
-            AnimatorStateInfo info = m_animator.GetCurrentAnimatorStateInfo(m_layer);
-            if (info.fullPathHash != StateHash || m_animator.IsInTransition(m_layer))
-            {
-                if (m_seen) Fail("アニメーションが途中で遷移しました。");
-                return;
-            }
-            if (info.loop)
-            {
-                Fail("区間クリップのLoop TimeをOFFにしてください。");
-                return;
-            }
-            m_seen = true;
-            if (m_hasCurve && m_playback.SampleNormalizedTime(info.normalizedTime) == MotionCurvePlaybackStatus.STATE_LOST)
-            {
-                Fail("アニメーション時刻が不正です。");
-                return;
-            }
-            m_animationEnded = info.normalizedTime >= 1f;
+            Fail(error);
+            return;
         }
 
-        // 実際に再生されたClipの時刻を使用し、想定外の遷移やループを検出します。
-        if (!m_animationEnded) return;
+        if (status == AnimatorTriggerPlayback.Status.WAITING) return;
+
+        // 移動カーブはTrigger発行時刻ではなく、対象Stateの実再生時刻に同期させます。
+        if (m_hasCurve && m_playback.SampleNormalizedTime(normalizedTime) == MotionCurvePlaybackStatus.STATE_LOST)
+        {
+            Fail("アニメーション時刻が不正です。");
+            return;
+        }
+
+        // Animatorと物理の両方が終端に達するまで区間を終了しません。
+        if (status != AnimatorTriggerPlayback.Status.COMPLETED) return;
         IsCompleted = !m_hasCurve || (m_playback.IsEndPoseSubmitted &&
             Vector3.Distance(m_body.position, m_endPose.position) <= m_parameters.PositionTolerance &&
             Quaternion.Angle(m_body.rotation, m_endPose.rotation) <= m_parameters.RotationTolerance);
@@ -227,14 +220,22 @@ public sealed class S2P2GroundMotionRunner
     /// <summary>割り込み時は終端へ飛ばさず、現在姿勢を維持します。</summary>
     public void Stop()
     {
-        // カーブを中断し、保存したAnimator速度へ戻します。
+        // カーブと未消費のTriggerを中断し、保存したAnimator速度へ戻します。
+        m_animation.Cancel();
         m_playback.Cancel();
         if (m_animator != null && m_initialized) m_animator.speed = m_savedSpeed;
         m_initialized = false;
 
-        // 残留移動とイベント照合用のStateハッシュを解除します。
+        // 残留移動を停止します。
         m_owner?.Motor?.StopHorizontalMovement();
-        StateHash = 0;
+    }
+
+    /// <summary>現在区間から発生した攻撃イベントか照合します。</summary>
+    /// <param name="state">AnimationEventを発行したAnimator State。</param>
+    /// <returns>true：現在区間のイベントです。false：終了済みまたは別区間です。</returns>
+    public bool AcceptsEvent(AnimatorStateInfo state)
+    {
+        return !IsCompleted && !Failed && m_animation.AcceptsEvent(state);
     }
 
     /// <summary>指定姿勢でNavMesh内にFootprintが収まるか確認します。</summary>

@@ -70,8 +70,7 @@ public sealed class S2P2GroundAttackSession
     private void OnAttackEvent(AnimationEvent evt, bool enable)
     {
         // 現在実行中の区間から発生したAnimatorイベントに限定します。
-        if (evt == null || !evt.isFiredByAnimator || m_runner.StateHash == 0 ||
-            evt.animatorStateInfo.fullPathHash != m_runner.StateHash || m_runner.IsCompleted || m_runner.Failed ||
+        if (evt == null || !evt.isFiredByAnimator || !m_runner.AcceptsEvent(evt.animatorStateInfo) ||
             m_owner.GetStateExecutionStatus() != StateExecutionStatus.RUNNING) return;
 
         // 許可されている攻撃種類を共通の攻撃識別子へ解決します。
