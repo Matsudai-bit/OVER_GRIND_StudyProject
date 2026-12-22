@@ -1,6 +1,6 @@
 # ボス2 P2 工程3 — 地上行動の設定手順
 
-対象 Unity 6000.3.17f1 / Stage2_Boss2_Root_AttackSettings。工程1・2、BossRoot/攻撃設定の手順書 `P2_Foundation.md` とは別資料です。既存Scene、Prefab、Animator Controller、Behavior Graph、設定Assetは上書きしません。
+対象 Unity 6000.3.17f1 / Stage2_Boss2_CodingConvention_Refactor。工程1・2、BossRoot/攻撃設定の手順書 `P2_Foundation.md` とは別資料です。既存Scene、Prefab、Animator Controller、Behavior Graphは上書きしません。Trigger移行に合わせ既存設定AssetにTrigger名を追加しています。
 
 ## 1. 完成時の流れ
 
@@ -36,6 +36,7 @@ Project右クリック → Create > Game > Boss > S2 > P2 > Ground Parameters。
 | タブ | 設定 | 初期値/説明 |
 | --- | --- | --- |
 | 共通 | PhaseのInt名 | ActionPhase（既存命名に合わせ変更可） |
+| 共通 | 区間更新Trigger | ActionAdvance（物理終端確認後に発行） |
 | 共通 | 区間の異常時上限 | 30秒。正常時の待機時間ではない |
 | 共通 | NavMesh予測分割数 | 16 |
 | 共通 | 位置・回転終端許容誤差 | 0.05m / 0.5° |
@@ -46,7 +47,7 @@ Project右クリック → Create > Game > Boss > S2 > P2 > Ground Parameters。
 
 ### Animatorの区間
 
-Animatorに上記の名前のIntパラメータを1つ作成。各区間の状態を作り、Animator Stateの**フルパス**をAssetに記入します。名称例 `Base Layer.S2P2_Turn_L_Start`。サブStateMachineを使う場合は `Base Layer.Ground.S2P2_Turn_L_Start` のように階層を含めます。Layer Indexは既存AnimationParametersの設定を使用します。
+Animatorに上記の名前のInt（ActionPhase）と区間更新Trigger（ActionAdvance）を作成してください。各行動の開始区間に固有のTriggerを設定します。各区間の監視State名またはTagは再生確認にのみ使用します。Layer Indexは既存AnimationParametersの設定を使用します。設定例と既存テストAnimatorからの移行手順は [P2_AnimatorTrigger_Setup.md](P2_AnimatorTrigger_Setup.md) にまとめています。
 
 | 行動 | 開始 (0) | 反復 (1) | 終了 (2) |
 | --- | --- | --- | --- |
@@ -57,7 +58,7 @@ Animatorに上記の名前のIntパラメータを1つ作成。各区間の状�
 | 接近・破壊3本 | 150f | 75f | 90f |
 | 左/右踏みつけ（各） | 180f | 90f | 120f |
 
-フレーム数は承認済み依頼書の制作指示値であり、ランタイムでは固定秒数やフレーム数として使用しません。通常区間は**Loop Time OFF**（反復区間も含む）にします。コードでActionPhaseを0/1/2に更新して対応Stateを再生し、1周の末端で次の状態または同じ反復Stateを先頭から再生するためです。区間の自動Transition、Any Stateからの自動Transition、Exit Timeによる離脱は作らないでください。既存Idle/Recoilは従来設定を継続します。
+フレーム数は承認済み依頼書の制作指示値であり、ランタイムでは固定秒数やフレーム数として使用しません。通常区間は **Loop Time OFF**（反復区間も含む）にします。プログラムは実再生開始後のnormalizedTimeと物理終端を監視し、1周の末端で次のPhaseを設定してActionAdvanceを要求します。Animatorの遷移条件にはActionAdvanceとActionPhaseの両方を設定してください。自動Exit、Has Exit TimeはOFF（末端はコードで確認済みのため）。同じ反復Stateへの自己遷移では遷移先オフセット0にして先頭から再生します。移動区間のブレンド時間はまず0から調整してください。
 
 ### 各区間のMotionCurve
 
@@ -139,6 +140,6 @@ Ground Stompノードは調停器のチケットでTurn / StompApproach / Stomp�
 | 波拡大 / 余韻 / Loop末端 | 完了までStompLoop、波消滅後の区間末端でEnd |
 | 波発生直後に弱点切断 | 本体のみのけ反り。波は独立して継続 |
 | 複数分割に同時接触 | Player無敵時間が再ヒットを管理していること |
-| 不正なAnimatorパス/Curve/攻撃ID | 失敗として復帰し、判定が残らないこと |
+| 不正なTrigger/監視State/Curve/攻撃ID | 失敗として復帰し、判定が残らないこと |
 
 Tools > OVER GRIND > Boss2 > P2 > Run Ground Action Checks でシーンを変更しないデータ契約チェックを実行できます。既存のFoundation Checks / Root Attack Checks、Tools > Animation > Motion Curve Checks も併せて実施してください。Editor内チェックはPlay Modeの動作・実クリップのイベント検証を代替しません。

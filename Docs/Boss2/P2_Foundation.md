@@ -41,32 +41,33 @@ P2の基盤・Idle・脚別Recoil、Motion Curve共通ツール、およびBossR
 
 - Decision Parameters: 地上選択と壁の条件付き確率を百分率で編集し、全候補が使える場合の実効確率を色付きバーで表示します。クールタイムは秒単位です。
 - State Parameters: 待機・方向転換（次工程）・ダウン（次工程）・安全用タイムアウトを別カードで表示。
-- Animation Parameters: 任意の検証用Animator Controllerを指定すると、選択Layer内のフルパス候補を選択でき、存在チェックを表示します。検証用ControllerはAssetの追加パラメータではありません。
+- Animation Parameters: 任意の検証用Animator Controllerを指定すると、Triggerと選択Layer内の一意なState名/Tag候補を選択でき、存在チェックを表示します。検証用ControllerはAssetの追加パラメータではありません。
 - S2P2BossReferences: 必須パラメータ・個別の弱点ケーブル・壁地点・ワイヤー・後続工程の演出地点を分類。ID・弱点部位の重複や参照不足を表示。配列の4要素化とID振り直しは明示操作・確認後のみ行います。
 - Tools > OVER GRIND > Boss2 > P2 > Run Foundation Checks: 専用結果ウィンドウで項目別の成功・失敗を確認します。
 - Light/Dark Themeに合わせた共通Editor UIを使用。ゲーム側のSerializedField名、既定値、ランタイム処理は変更していません。
 
 ## 3. Animator接続
 
-Animation Parametersで以下のフルパスを設定します（初期名は仮称、既存Controllerに合わせ変更可）。
+Animation Parametersでは、再生要求のTrigger名と、実再生を確認するState名またはTagを別々に設定します。監視名は対象Layer内で一意にしてください（旧フルパスも監視用の互換設定として使用できます）。
 
-| クリップ | 初期Stateパス |
-| --- | --- |
-| Idle | Base Layer.S2P2_Idle |
-| 左前のけ反り | Base Layer.S2P2_Recoil_FL |
-| 右前のけ反り | Base Layer.S2P2_Recoil_FR |
-| 左後のけ反り | Base Layer.S2P2_Recoil_RL |
-| 右後のけ反り | Base Layer.S2P2_Recoil_RR |
+| 行動 | Trigger（初期推奨名） | 監視State名の例 |
+| --- | --- | --- |
+| Idle | Idle | S2P2_Idle |
+| 左前のけ反り | Recoil_FL | S2P2_Recoil_FL |
+| 右前のけ反り | Recoil_FR | S2P2_Recoil_FR |
+| 左後のけ反り | Recoil_RL | S2P2_Recoil_RL |
+| 右後のけ反り | Recoil_RR | S2P2_Recoil_RR |
 
-- IdleはLoop Timeを有効、RecoilはLoop Timeを必ず無効にします。
-- Recoilの4StateはStateの末端をコードから確認するため、自動Exit TimeでIdleへ戻す遷移を設定しないでください。正常終了後、Graphの次のIdle/後続Stateが次のアニメーションを開始します。
-- Recoilは既存CurrentAnimatorに対しAnimator.Play(fullPathHash, layer, 0)で専用クリップを先頭から再生します。切断数による速度変更はまだ実装しません。
-- Recoil安全タイムアウト（初期10秒）は設定ミスや永続待機への保険です。正常時にアニメーションを短縮するためのパラメータではありません。
-- Idle素材未設定時は警告してタイマーのみ進行します。Recoil素材欠損は失敗扱い。最後のRecoilが失敗した場合はエラーログを出しP2完了を安全に通知するフォールバックを設けています。
+- Any Stateから待機/各のけ反りへのTransitionを作り、該当Triggerを条件にします。Has Exit Time OFF、遷移先オフセット0。のけ反りは途中割り込み可能にするため必要なTransitionのInterruption Source等を設定します。
+- IdleはLoop Time ON、RecoilはLoop Time OFF。Recoilは実際のクリップ末端を監視するため、自動Exit TimeでIdleへ先行遷移させないでください。正常終了後、Graphの後続Stateが次のTriggerを発行します。
+- Idleは待機タイマーのまま。現在Idleが再生中なら再要求しません。Triggerがない場合は警告してタイマーのみ進行します。
+- Recoil安全タイムアウト（初期10秒）は設定ミスや永続待機への保険です。正常時のアニメーション時間を短縮するためのパラメータではありません。
+- Recoil素材欠損は失敗扱い。最後のRecoilが失敗した場合はエラーログを出してP2完了を安全に通知するフォールバックを維持します。
+- 地上行動のTriggerと区間遷移設定は [P2_AnimatorTrigger_Setup.md](P2_AnimatorTrigger_Setup.md) を参照してください。
 
 ## 4. Behavior Graphの最小検証
 
-P2のBehaviorGraphAgentのGraphに「Run S2P2 Boss Idle」を追加し、ControllerObjectへBossControllerを設定します。Idleの終了後に再評価するループ（失敗時も適切に再評価）に接続してください。まだ通常攻撃ノードはありません。
+P2のBehaviorGraphAgentのGraphに「Run S2P2 Boss Idle」を追加し、ControllerObjectへBossControllerを設定します。Idleの終了後に再評価するループ（失敗時も適切に再評価）に接続してください。通常攻撃ノードは工程3の地上行動手順を参照してください。
 
 通常ノードは次のように逐一チケットを作ります。Graphは実際に開始した新Stateが終了するまで待つこと。
 
@@ -172,7 +173,7 @@ P3への自動遷移、カットシーン、Down State自体は未実装。解�
 
 1. Create > Game > Attack > Attack Identifier で攻撃IDを作成する。
 2. Create > Game > Parameters > Boss > S2 Boss Attack Damage Parameter でフェーズ専用Assetを作成する。
-3. Attack Settingsに攻撃種類とIDを割り当てる。ボス2ではTrigger名は任意。AnimatorはState、攻撃開始/終了時刻はAnimation Eventに従う。
+3. Attack Settingsに攻撃種類とIDを割り当てる。ボス2では攻撃設定側のTrigger名は任意。再生要求はAnimation/Ground ParametersのTrigger、攻撃開始/終了時刻はAnimation Eventに従う。
 4. ダメージAssetで各AttackIdentifierにHitbox ID・ダメージ量を登録する。
 5. Phase Attack Settings ProviderのHitbox対応に実際のAttackHitboxを登録する（1IDに複数判定可）。Hitboxは専用子GameObjectへ配置し、BossRoot本体やPhaseRootに登録しない。既存AttackHitbox.DisableHitboxは自身のGameObjectを無効化するため。
 6. 攻撃設定に同じAttackIdentifierと使用Hitbox IDを設定する。ボス2ではグループのID集合とダメージ設定のID集合が一致する必要がある。負数・重複・未設定・別BossRootへの参照は拒否する。
