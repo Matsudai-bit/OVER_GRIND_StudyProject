@@ -32,8 +32,8 @@ MonoBehaviour:
           rid: 1090654440631566419
         BlackboardGroupReferences: []
         Root:
-          rid: 1090654440631566446
-        m_VersionTimestamp: 639334630474949323
+          rid: 1090654466575171745
+        m_VersionTimestamp: 639335641685620382
     - rid: 1090654440631566419
       type: {class: BlackboardReference, ns: Unity.Behavior, asm: Unity.Behavior}
       data:
@@ -44,25 +44,17 @@ MonoBehaviour:
       type: {class: Blackboard, ns: Unity.Behavior, asm: Unity.Behavior}
       data:
         m_Variables:
-        - rid: 1090654440631566444
-        - rid: 1090654440631566445
-    - rid: 1090654440631566444
-      type: {class: 'BlackboardVariable`1[[UnityEngine.GameObject, UnityEngine.CoreModule]]', ns: Unity.Behavior, asm: Unity.Behavior}
+        - rid: 1090654466575171747
+        - rid: 1090654466575171748
+    - rid: 1090654466575171744
+      type: {class: 'BlackboardVariable`1[[System.Boolean, mscorlib]]', ns: Unity.Behavior, asm: Unity.Behavior}
       data:
         GUID:
-          m_Value0: 1
+          m_Value0: 0
           m_Value1: 0
-        Name: Self
-        m_Value: {fileID: 0}
-    - rid: 1090654440631566445
-      type: {class: 'BlackboardVariable`1[[BossController, Assembly-CSharp]]', ns: Unity.Behavior, asm: Unity.Behavior}
-      data:
-        GUID:
-          m_Value0: 17901396575405884926
-          m_Value1: 10165644792611336322
-        Name: Boss Controller
-        m_Value: {fileID: 0}
-    - rid: 1090654440631566446
+        Name: 
+        m_Value: 1
+    - rid: 1090654466575171745
       type: {class: Start, ns: Unity.Behavior, asm: Unity.Behavior}
       data:
         ID:
@@ -73,10 +65,40 @@ MonoBehaviour:
         m_Parent:
           rid: -2
         m_Child:
-          rid: 1090654440631566447
+          rid: 1090654466575171746
         Repeat: 1
         AllowMultipleRepeatsPerTick: 0
-    - rid: 1090654440631566447
+    - rid: 1090654466575171746
+      type: {class: SequenceComposite, ns: Unity.Behavior, asm: Unity.Behavior}
+      data:
+        ID:
+          m_Value0: 9431827771571788730
+          m_Value1: 15980922094662952078
+        Graph:
+          rid: 1090654440631566418
+        m_Parent:
+          rid: 1090654466575171745
+        m_Children:
+        - rid: 1090654466575171749
+        - rid: 1090654466575171750
+        m_RegisteredObservers: []
+    - rid: 1090654466575171747
+      type: {class: 'BlackboardVariable`1[[UnityEngine.GameObject, UnityEngine.CoreModule]]', ns: Unity.Behavior, asm: Unity.Behavior}
+      data:
+        GUID:
+          m_Value0: 1
+          m_Value1: 0
+        Name: Self
+        m_Value: {fileID: 0}
+    - rid: 1090654466575171748
+      type: {class: 'BlackboardVariable`1[[BossController, Assembly-CSharp]]', ns: Unity.Behavior, asm: Unity.Behavior}
+      data:
+        GUID:
+          m_Value0: 17901396575405884926
+          m_Value1: 10165644792611336322
+        Name: Boss Controller
+        m_Value: {fileID: 0}
+    - rid: 1090654466575171749
       type: {class: RunS2P2BossIdleAction, ns: , asm: Assembly-CSharp}
       data:
         ID:
@@ -85,9 +107,23 @@ MonoBehaviour:
         Graph:
           rid: 1090654440631566418
         m_Parent:
-          rid: 1090654440631566446
+          rid: 1090654466575171746
         ControllerObject:
-          rid: 1090654440631566445
+          rid: 1090654466575171748
+    - rid: 1090654466575171750
+      type: {class: RunS2P2BossGroundStompAction, ns: , asm: Assembly-CSharp}
+      data:
+        ID:
+          m_Value0: 11230087312648112945
+          m_Value1: 74545274126964401
+        Graph:
+          rid: 1090654440631566418
+        m_Parent:
+          rid: 1090654466575171746
+        ControllerObject:
+          rid: 1090654466575171748
+        AllowRepeatedStompForTesting:
+          rid: 1090654466575171744
 --- !u!114 &-1616211401457968103
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -118,7 +154,9 @@ MonoBehaviour:
   m_Nodes:
   - rid: 1090654440631566423
   - rid: 1090654440631566428
-  m_VersionTimestamp: 639334630474949323
+  - rid: 1090654440631566468
+  - rid: 1090654466575171723
+  m_VersionTimestamp: 639335641685620382
   m_SerializedVersion: 3
   m_DebugInfo: {fileID: -1616211401457968103}
   m_RuntimeGraph: {fileID: -3190820370361523761}
@@ -155,6 +193,36 @@ MonoBehaviour:
       Tooltip: 
     NamedChildren: []
     IsPlaceholder: 0
+  - Name: Run S2P2 Boss Ground Stomp
+    Story: Run ground stomp on [ControllerObject] (repeat test [AllowRepeatedStompForTesting])
+    RuntimeTypeString: RunS2P2BossGroundStompAction, Assembly-CSharp, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    RuntimeTypeID:
+      m_Value0: 17025401281479371528
+      m_Value1: 10622413348141887655
+    Variables:
+    - Name: ControllerObject
+      Type:
+        m_SerializableType: BossController, Assembly-CSharp, Version=0.0.0.0, Culture=neutral,
+          PublicKeyToken=null
+      Tooltip: 
+    - Name: AllowRepeatedStompForTesting
+      Type:
+        m_SerializableType: System.Boolean, mscorlib, Version=4.0.0.0, Culture=neutral,
+          PublicKeyToken=b77a5c561934e089
+      Tooltip: 
+    NamedChildren: []
+    IsPlaceholder: 0
+  - Name: Sequence
+    Story: 
+    RuntimeTypeString: Unity.Behavior.SequenceComposite, Unity.Behavior, Version=0.0.0.0,
+      Culture=neutral, PublicKeyToken=null
+    RuntimeTypeID:
+      m_Value0: 10181448252506100447
+      m_Value1: 8737116843063128493
+    Variables: []
+    NamedChildren: []
+    IsPlaceholder: 0
   m_Blackboards: []
   m_MainBlackboardAuthoringAsset: {fileID: 2402951665659954952}
   m_CommandBuffer:
@@ -168,10 +236,12 @@ MonoBehaviour:
   references:
     version: 2
     RefIds:
+    - rid: -2
+      type: {class: , ns: , asm: }
     - rid: 1090654440631566423
       type: {class: StartNodeModel, ns: Unity.Behavior, asm: Unity.Behavior.Authoring}
       data:
-        Position: {x: 0, y: 0}
+        Position: {x: 0.7480631, y: 0}
         ID:
           m_Value0: 15399035767163188799
           m_Value1: 8586599529427246563
@@ -196,11 +266,11 @@ MonoBehaviour:
         m_NodeModel:
           rid: 1090654440631566423
         m_Connections:
-        - rid: 1090654440631566429
+        - rid: 1090654466575171724
     - rid: 1090654440631566428
       type: {class: ActionNodeModel, ns: Unity.Behavior, asm: Unity.Behavior.Authoring}
       data:
-        Position: {x: 12.049733, y: 168.8149}
+        Position: {x: -152.5383, y: 227.37483}
         ID:
           m_Value0: 1359039445083908249
           m_Value1: 13097111963654360723
@@ -225,7 +295,7 @@ MonoBehaviour:
         m_NodeModel:
           rid: 1090654440631566428
         m_Connections:
-        - rid: 1090654440631566424
+        - rid: 1090654466575171725
     - rid: 1090654440631566430
       type: {class: PortModel, ns: Unity.Behavior.GraphFramework, asm: Unity.Behavior.GraphFramework}
       data:
@@ -264,6 +334,122 @@ MonoBehaviour:
         IsExposed: 1
         m_IsShared: 0
         m_Value: {fileID: 0}
+    - rid: 1090654440631566468
+      type: {class: ActionNodeModel, ns: Unity.Behavior, asm: Unity.Behavior.Authoring}
+      data:
+        Position: {x: 236.58287, y: 225.78561}
+        ID:
+          m_Value0: 11230087312648112945
+          m_Value1: 74545274126964401
+        Parents: []
+        PortModels:
+        - rid: 1090654440631566469
+        - rid: 1090654440631566470
+        NodeType:
+          m_SerializableType: RunS2P2BossGroundStompAction, Assembly-CSharp, Version=0.0.0.0,
+            Culture=neutral, PublicKeyToken=null
+        NodeTypeID:
+          m_Value0: 17025401281479371528
+          m_Value1: 10622413348141887655
+        m_FieldValues:
+        - rid: 1090654440631566471
+        - rid: 1090654440631566472
+    - rid: 1090654440631566469
+      type: {class: PortModel, ns: Unity.Behavior.GraphFramework, asm: Unity.Behavior.GraphFramework}
+      data:
+        m_Name: InputPort
+        m_PortDataFlowType: 0
+        m_IsFloating: 0
+        m_NodeModel:
+          rid: 1090654440631566468
+        m_Connections:
+        - rid: 1090654466575171725
+    - rid: 1090654440631566470
+      type: {class: PortModel, ns: Unity.Behavior.GraphFramework, asm: Unity.Behavior.GraphFramework}
+      data:
+        m_Name: OutputPort
+        m_PortDataFlowType: 1
+        m_IsFloating: 0
+        m_NodeModel:
+          rid: 1090654440631566468
+        m_Connections: []
+    - rid: 1090654440631566471
+      type: {class: BehaviorGraphNodeModel/FieldModel, ns: Unity.Behavior, asm: Unity.Behavior.Authoring}
+      data:
+        FieldName: ControllerObject
+        Type:
+          m_SerializableType: BossController, Assembly-CSharp, Version=0.0.0.0, Culture=neutral,
+            PublicKeyToken=null
+        LocalValue:
+          rid: 1090654440631566473
+        LinkedVariable:
+          rid: 1090654440631566442
+    - rid: 1090654440631566472
+      type: {class: BehaviorGraphNodeModel/FieldModel, ns: Unity.Behavior, asm: Unity.Behavior.Authoring}
+      data:
+        FieldName: AllowRepeatedStompForTesting
+        Type:
+          m_SerializableType: System.Boolean, mscorlib, Version=4.0.0.0, Culture=neutral,
+            PublicKeyToken=b77a5c561934e089
+        LocalValue:
+          rid: 1090654440631566474
+        LinkedVariable:
+          rid: -2
+    - rid: 1090654440631566473
+      type: {class: 'BlackboardVariable`1[[BossController, Assembly-CSharp]]', ns: Unity.Behavior, asm: Unity.Behavior}
+      data:
+        GUID:
+          m_Value0: 0
+          m_Value1: 0
+        Name: 
+        m_Value: {fileID: 0}
+    - rid: 1090654440631566474
+      type: {class: 'BlackboardVariable`1[[System.Boolean, mscorlib]]', ns: Unity.Behavior, asm: Unity.Behavior}
+      data:
+        GUID:
+          m_Value0: 0
+          m_Value1: 0
+        Name: 
+        m_Value: 1
+    - rid: 1090654466575171723
+      type: {class: CompositeNodeModel, ns: Unity.Behavior, asm: Unity.Behavior.Authoring}
+      data:
+        Position: {x: -16.621792, y: 100.670975}
+        ID:
+          m_Value0: 9431827771571788730
+          m_Value1: 15980922094662952078
+        Parents: []
+        PortModels:
+        - rid: 1090654466575171724
+        - rid: 1090654466575171725
+        NodeType:
+          m_SerializableType: Unity.Behavior.SequenceComposite, Unity.Behavior, Version=0.0.0.0,
+            Culture=neutral, PublicKeyToken=null
+        NodeTypeID:
+          m_Value0: 10181448252506100447
+          m_Value1: 8737116843063128493
+        m_FieldValues: []
+    - rid: 1090654466575171724
+      type: {class: PortModel, ns: Unity.Behavior.GraphFramework, asm: Unity.Behavior.GraphFramework}
+      data:
+        m_Name: InputPort
+        m_PortDataFlowType: 0
+        m_IsFloating: 0
+        m_NodeModel:
+          rid: 1090654466575171723
+        m_Connections:
+        - rid: 1090654440631566424
+    - rid: 1090654466575171725
+      type: {class: PortModel, ns: Unity.Behavior.GraphFramework, asm: Unity.Behavior.GraphFramework}
+      data:
+        m_Name: OutputPort
+        m_PortDataFlowType: 1
+        m_IsFloating: 0
+        m_NodeModel:
+          rid: 1090654466575171723
+        m_Connections:
+        - rid: 1090654440631566429
+        - rid: 1090654440631566469
 --- !u!114 &2402951665659954952
 MonoBehaviour:
   m_ObjectHideFlags: 1
@@ -277,8 +463,8 @@ MonoBehaviour:
   m_Name: BehaviorGraph_Boss_S2_P2 Blackboard
   m_EditorClassIdentifier: Unity.Behavior.Authoring::Unity.Behavior.BehaviorBlackboardAuthoringAsset
   AssetID:
-    m_Value0: 0
-    m_Value1: 0
+    m_Value0: 10667176607479612415
+    m_Value1: 12002724406460795258
   m_Variables:
   - rid: 1090654440631566425
   - rid: 1090654440631566434
