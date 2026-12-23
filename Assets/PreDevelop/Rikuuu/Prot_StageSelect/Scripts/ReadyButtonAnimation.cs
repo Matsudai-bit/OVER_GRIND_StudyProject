@@ -244,8 +244,9 @@ public class ReadyButtonAnimation : MonoBehaviour
         // Linearカラースペースの場合
         if (QualitySettings.activeColorSpace == ColorSpace.Linear)
         {
-            // Linearに変換する
-            c = c.linear;
+            // 色味だけをLinearに変換して、明るさを掛け直す
+            float intensity = Mathf.Max(1f, c.maxColorComponent);
+            c = (c / intensity).linear * intensity;
         }
         c.a = 1f;
         return c;
