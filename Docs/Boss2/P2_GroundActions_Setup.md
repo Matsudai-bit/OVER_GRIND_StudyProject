@@ -71,6 +71,10 @@ Animatorに上記の名前のInt（ActionPhase）と区間更新Trigger（Action
 - 踏みつけでRootが静止する区間は曲線を空欄、移動/回転量を0にできます。曲線を設定すれば旋回・移動と同様に安全確認します。
 - 足滑り軽減は移動クリップの実歩幅・実曲線、再生速度、Root Motion OFF、現物の調整に依存します。自動IKや足の接地補正は今回の機能ではありません。
 
+### 地上行動ログ（Play中）
+
+「共通」→「地上行動ログ」→「状態・中止理由を表示」をONにし、Consoleで `S2P2 GroundTrace` を検索します。Idle・旋回・接近・踏みつけの区間進行、要求拒否・割り込み・AnimatorやNavMeshの失敗理由を時系列で確認できます。初期値はONです。ログの読み方と調査手順は [P2_GroundAction_DebugLog.md](P2_GroundAction_DebugLog.md) を参照してください。
+
 ### 移動予測デバッグ（Play中）
 
 1. Ground Parametersの「共通」タブ →「移動予測デバッグ」で「予測線を表示」をONにします。
