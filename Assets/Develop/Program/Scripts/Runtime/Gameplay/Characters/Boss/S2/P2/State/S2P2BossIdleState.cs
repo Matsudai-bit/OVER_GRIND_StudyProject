@@ -28,6 +28,7 @@ public sealed class S2P2BossIdleState : BossActionStateBase<S2P2BossIdleState>
 
         m_elapsed = 0f;
         m_duration = references.StateParameters.IdleDuration;
+        S2P2GroundActionLog.Info(Owner, "Idle", $"待機開始: {m_duration:F2}s");
         Owner.Motor?.StopHorizontalMovement();
 
         var settings = references.AnimationParameters;
@@ -66,7 +67,11 @@ public sealed class S2P2BossIdleState : BossActionStateBase<S2P2BossIdleState>
         m_elapsed += deltaTime;
 
         // 必要な参照と処理条件を確認します。
-        if (m_elapsed >= m_duration) CompleteAction();
+        if (m_elapsed >= m_duration)
+        {
+            S2P2GroundActionLog.Info(Owner, "Idle", $"待機完了: {m_elapsed:F2}s");
+            CompleteAction();
+        }
     }
 
     /// <summary>未消費の待機Triggerだけを解除します。</summary>

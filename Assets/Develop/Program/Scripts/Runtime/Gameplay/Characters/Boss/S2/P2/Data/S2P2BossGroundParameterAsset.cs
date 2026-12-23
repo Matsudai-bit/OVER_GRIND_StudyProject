@@ -63,6 +63,9 @@ public sealed class S2P2BossGroundParameterAsset : ScriptableObject
     // Rootの予測線に加え、底面頂点の経路と占有範囲を表示するか。
     [SerializeField, Tooltip("Footprint底面の4頂点の予測経路と開始・終端・失敗姿勢を表示")]
     private bool m_showPredictionFootprint = true;
+    // 地上行動の開始・進行・中止理由をConsoleへ出力するか。
+    [SerializeField, Tooltip("Editor / Development Buildで状態変更と中止理由をConsoleに出力")]
+    private bool m_showGroundActionLog = true;
 
     /// <summary>Animatorで区間番号を管理する整数パラメータ名。</summary>
     public string PhaseParameter => m_phaseParameter;
@@ -90,6 +93,8 @@ public sealed class S2P2BossGroundParameterAsset : ScriptableObject
     public float PredictionDisplaySeconds => Mathf.Max(0.1f, m_predictionDisplaySeconds);
     /// <summary>Footprintの予測線を表示するか。</summary>
     public bool ShowPredictionFootprint => m_showPredictionFootprint;
+    /// <summary>地上行動の経過・中止理由をConsoleに出力するか。</summary>
+    public bool ShowGroundActionLog => m_showGroundActionLog;
 
     /// <summary>旋回方向・区間に対応する設定を返します。</summary>
     /// <param name="right">true：右旋回。false：左旋回。</param>

@@ -28,19 +28,45 @@ public abstract class S2P2GroundStateBase<TState> : BossActionStateBase<TState>
     /// <returns>true：共通参照・モーション・攻撃セッションを初期化できました。false：必要な設定が不足しています。</returns>
     protected bool InitializeGround(Func<S2P2BossAttackType, bool> allow, Action<S2P2BossAttackType> onAttack = null)
     {
-        // 現在のPhaseから地上行動・汎用・P2固有の参照を解決し、両セッションを初期化します。
+        // 現在のPhaseから必要な参照を取得し、欠けている項目を識別します。
         var phase = Owner.PhaseController;
-        if (phase != null &&
-            phase.TryGetCurrentPhaseComponent<S2P2BossGroundReferences>(out m_ground) &&
-            phase.TryGetCurrentPhaseComponent<S2P2BossReferences>(out m_refs) &&
-            phase.TryGetCurrentPhaseComponent<BossPhaseReferences>(out m_phaseRefs) &&
-            m_refs.StateParameters != null && m_refs.DecisionParameters != null &&
-            m_ground.Parameters != null && m_phaseRefs.PlayerTransform != null &&
-            m_motion.Initialize(Owner, m_refs, m_ground.Parameters) &&
-            m_attack.Initialize(Owner, m_ground, m_motion, allow, onAttack)) return true;
+        TraceInfo("State開始");
+        if (phase == null) return ReportStartFailure("PhaseController");
+        if (!phase.TryGetCurrentPhaseComponent<S2P2BossGroundReferences>(out m_ground))
+            return ReportStartFailure("S2P2BossGroundReferences");
+        if (!phase.TryGetCurrentPhaseComponent<S2P2BossReferences>(out m_refs))
+            return ReportStartFailure("S2P2BossReferences");
+        if (!phase.TryGetCurrentPhaseComponent<BossPhaseReferences>(out m_phaseRefs))
+            return ReportStartFailure("BossPhaseReferences");
+        if (m_refs.StateParameters == null) return ReportStartFailure("StateParameters");
+        if (m_refs.DecisionParameters == null) return ReportStartFailure("DecisionParameters");
+        if (m_ground.Parameters == null) return ReportStartFailure("GroundParameters");
+        if (m_phaseRefs.PlayerTransform == null) return ReportStartFailure("PlayerTransform");
 
-        // 必須設定が不足している場合は原因調査用のログを出力します。
-        Debug.LogError("[S2P2 Ground] PhaseRootの参照・Animator・ActionPhase・攻撃設定を確認してください。", Owner);
+        // セッションの詳細な失敗は各担当クラスに記録させます。
+        if (!m_motion.Initialize(Owner, m_refs, m_ground.Parameters)) return ReportStartFailure("MotionRunner初期化");
+        if (!m_attack.Initialize(Owner, m_ground, m_motion, allow, onAttack)) return ReportStartFailure("AttackSession初期化");
+        TraceInfo("State初期化完了");
+        return true;
+    }
+
+    /// <summary>地上Stateの正常な進行情報を通知します。</summary>
+    /// <param name="message">現在の状態。</param>
+    [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+    protected void TraceInfo(string message) => S2P2GroundActionLog.Info(Owner, GetType().Name, message);
+
+    /// <summary>地上Stateの中止・失敗理由を通知します。</summary>
+    /// <param name="reason">中止理由。</param>
+    [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+    protected void TraceWarning(string reason) => S2P2GroundActionLog.Warn(Owner, GetType().Name, reason);
+
+    /// <summary>State初期化時の不足項目を通知します。</summary>
+    /// <param name="item">取得できなかった参照または初期化処理。</param>
+    /// <returns>初期化失敗としてfalse。</returns>
+    private bool ReportStartFailure(string item)
+    {
+        Debug.LogError($"[S2P2 Ground] 初期化失敗: {item}。PhaseRootの参照を確認してください。", Owner);
+        TraceWarning($"開始中止: {item}");
         return false;
     }
 
@@ -68,6 +94,7 @@ public abstract class S2P2GroundStateBase<TState> : BossActionStateBase<TState>
         m_motion.Tick(deltaTime);
         if (m_motion.Failed || m_attack.Failed)
         {
+            TraceWarning($"実行中止: MotionFailed={m_motion.Failed}, AttackFailed={m_attack.Failed}（詳細は直前のログ）");
             FailAction();
             return;
         }
@@ -87,6 +114,7 @@ public abstract class S2P2GroundStateBase<TState> : BossActionStateBase<TState>
     /// <summary>現在の攻撃セッションとモーション再生を終了します。</summary>
     protected override void StopAction()
     {
+        TraceInfo("State停止処理（正常終了・中止共通）");
         m_attack.Stop();
         m_motion.Stop();
     }

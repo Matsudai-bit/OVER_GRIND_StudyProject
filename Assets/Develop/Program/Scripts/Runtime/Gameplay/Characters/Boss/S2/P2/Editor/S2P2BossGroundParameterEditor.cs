@@ -86,6 +86,14 @@ public sealed class S2P2BossGroundParameterEditor : Editor
             EditorUi.Note("Play中のScene / Gameビュー（GizmosをON）の試行ごとに表示します。");
             EditorUi.Note("緑：検証通過 / 赤：失敗箇所（×） / 黄：失敗後の未検証経路 / 水色：開始位置");
         }
+
+        // ログは通常の進行と失敗理由を区別し、Consoleから絞り込めるようにします。
+        using (EditorUi.Card("地上行動ログ", Tone.DETAIL))
+        {
+            EditorUi.Property(serializedObject, "m_showGroundActionLog", "状態・中止理由を表示");
+            EditorUi.Note("Consoleで S2P2 GroundTrace を検索。状態変更・判定結果のみ表示し、毎フレームは出力しません。");
+            EditorUi.Note("通常ログ：開始・区間完了・成功。警告：中止・要求拒否・失敗。通常Buildでは追加ログを出力しません。");
+        }
     }
 
     /// <summary>左右旋回のクリップと回転量関連設定を描画します。</summary>

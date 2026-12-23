@@ -21,7 +21,11 @@ public partial class SelectS2P2BossGroundAction : Action
     protected override Status OnStart()
     {
         // 出力先のBlackboardを検証し、前回選択の結果を初期化します。
-        if (ShouldStomp == null || ShouldAttach == null) return Status.Failure;
+        if (ShouldStomp == null || ShouldAttach == null)
+        {
+            S2P2GroundActionLog.Warn(ControllerObject?.Value, "Graph/Select", "ShouldStomp / ShouldAttach のBlackboard参照が未設定");
+            return Status.Failure;
+        }
         ShouldStomp.Value = false;
         ShouldAttach.Value = false;
 
@@ -32,14 +36,27 @@ public partial class SelectS2P2BossGroundAction : Action
             !owner.PhaseController.TryGetCurrentPhaseComponent<S2P2BossReferences>(out var refs) ||
             !owner.PhaseController.TryGetCurrentPhaseComponent<S2P2BossInterruptCoordinator>(out var coordinator) ||
             refs.DecisionParameters == null || !owner.TryGetComponent<BossStateCoolTimeManager>(out var manager))
+        {
+            S2P2GroundActionLog.Warn(owner, "Graph/Select", "地上行動選択に必要なPhase参照・DecisionParameters・CoolTimeManagerが未取得");
             return Status.Failure;
+        }
 
         // 割り込み中・波の残留中は新たな地上攻撃を選びません。
-        if (!coordinator.IsAvailable || coordinator.IsCompletionPending || ground.HasActiveWave) return Status.Success;
+        if (!coordinator.IsAvailable || coordinator.IsCompletionPending || ground.HasActiveWave)
+        {
+            S2P2GroundActionLog.Info(owner, "Graph/Select",
+                $"地上行動保留: Available={coordinator.IsAvailable}, CompletionPending={coordinator.IsCompletionPending}, ActiveWave={ground.HasActiveWave}");
+            return Status.Success;
+        }
 
         // 準備できている候補と乱数から行動を選択し、分岐条件をBlackboardへ反映します。
+        bool canStomp = manager.IsReady<S2P2BossStompState>();
+        bool canAttach = WallAvailable?.Value ?? false;
+        float roll = UnityEngine.Random.value;
         var action = S2P2BossDecision.SelectGround(refs.DecisionParameters, ground.LastGroundAction,
-            manager.IsReady<S2P2BossStompState>(), WallAvailable?.Value ?? false, UnityEngine.Random.value);
+            canStomp, canAttach, roll);
+        S2P2GroundActionLog.Info(owner, "Graph/Select",
+            $"選択={action}, 前回={ground.LastGroundAction}, 踏みつけReady={canStomp}, 壁Ready={canAttach}, 抽選={roll:F3}");
         ShouldStomp.Value = action == S2P2BossActionId.STOMP;
         ShouldAttach.Value = action == S2P2BossActionId.WALL_ATTACH;
         return Status.Success;

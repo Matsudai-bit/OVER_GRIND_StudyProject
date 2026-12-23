@@ -42,7 +42,13 @@ public sealed class S2P2GroundAttackSession
         // 現在のAnimatorとP2攻撃設定の対応を検証します。
         if (m_receiver == null || m_receiver.GetComponent<Animator>() != owner.AnimationController?.CurrentAnimator ||
             !owner.PhaseController.TryGetCurrentPhaseComponent<S2P2BossAttackSettings>(out m_settings))
+        {
+            S2P2GroundActionLog.Warn(owner, "Attack",
+                $"初期化失敗: EventReceiver={m_receiver != null}, " +
+                $"Animator一致={m_receiver != null && m_receiver.GetComponent<Animator>() == owner.AnimationController?.CurrentAnimator}, " +
+                $"AttackSettings={m_settings != null}");
             return false;
+        }
 
         // 有効な参照を取得した後にのみイベントを購読します。
         m_receiver.AttackEvent += OnAttackEvent;
@@ -71,13 +77,25 @@ public sealed class S2P2GroundAttackSession
     {
         // 現在実行中の区間から発生したAnimatorイベントに限定します。
         if (evt == null || !evt.isFiredByAnimator || !m_runner.AcceptsEvent(evt.animatorStateInfo) ||
-            m_owner.GetStateExecutionStatus() != StateExecutionStatus.RUNNING) return;
+            m_owner.GetStateExecutionStatus() != StateExecutionStatus.RUNNING)
+        {
+            // 旧区間の残留イベントも含むため、警告ではなく受付対象外として記録します。
+            if (evt != null && evt.isFiredByAnimator)
+            {
+                S2P2GroundActionLog.Info(m_owner, "Attack",
+                    $"イベント受付対象外: Type={evt.intParameter}, StateHash={evt.animatorStateInfo.fullPathHash}, " +
+                    $"NormalizedTime={evt.animatorStateInfo.normalizedTime:F3}, 実行状態={m_owner.GetStateExecutionStatus()}");
+            }
+
+            return;
+        }
 
         // 許可されている攻撃種類を共通の攻撃識別子へ解決します。
         var type = (S2P2BossAttackType)evt.intParameter;
         if (!m_allow(type) || !m_settings.TryGetAttackIdentifier(type, out var id))
         {
             Debug.LogError($"[S2P2 Ground] 無効な攻撃イベント: {type}", m_owner);
+            S2P2GroundActionLog.Warn(m_owner, "Attack", $"イベント拒否: 攻撃種別={type} の許可条件またはAttackIdentifier設定が不正");
             Failed = true;
             return;
         }
@@ -94,12 +112,14 @@ public sealed class S2P2GroundAttackSession
         if (!m_owner.TryEnableAttackHitboxes(id))
         {
             Debug.LogError($"[S2P2 Ground] 攻撃設定・ダメージ設定を確認してください: {type}", m_owner);
+            S2P2GroundActionLog.Warn(m_owner, "Attack", $"Hitbox有効化失敗: {type}");
             Failed = true;
             return;
         }
 
         // 有効化に成功した判定を追跡し、追加処理へ通知します。
         m_enabled.Add(id);
+        S2P2GroundActionLog.Info(m_owner, "Attack", $"Hitbox有効化: {type}");
         m_started?.Invoke(type);
     }
 

@@ -35,6 +35,12 @@ public sealed class S2P2GroundMotionRunner
     private bool m_hasCurve;
     // 区間完了時の目標物理姿勢。
     private Pose m_endPose;
+    // 要求した区間とAnimator設定を失敗時の診断情報として保持します。
+    private S2P2GroundAnimationPhase m_tracePhase;
+    private string m_traceIdentifier;
+    private string m_traceTrigger;
+    // 同じ監視状態を毎フレーム出力しないための直前の状態。
+    private AnimatorTriggerPlayback.Status? m_traceLastStatus;
 
     /// <summary>現在の処理が完了したか。</summary>
     public bool IsCompleted { get; private set; }
@@ -59,13 +65,21 @@ public sealed class S2P2GroundMotionRunner
         if (m_body == null || m_animator == null || parameters == null ||
             !owner.PhaseController.TryGetCurrentPhaseComponent<BossPhaseReferences>(out m_refs) ||
             !m_animator.isActiveAndEnabled || m_animator.applyRootMotion ||
-            m_layer < 0 || m_layer >= m_animator.layerCount) return false;
+            m_layer < 0 || m_layer >= m_animator.layerCount)
+        {
+            S2P2GroundActionLog.Warn(owner, "Motion",
+                $"初期化中止: Body={m_body != null}, Animator={m_animator != null}, Parameters={parameters != null}, " +
+                $"PhaseReferences={m_refs != null}, AnimatorEnabled={m_animator != null && m_animator.isActiveAndEnabled}, " +
+                $"RootMotion={m_animator != null && m_animator.applyRootMotion}, Layer={m_layer}, LayerCount={(m_animator != null ? m_animator.layerCount : 0)}");
+            return false;
+        }
 
         // 区間番号と区間更新Triggerの型を確認します。
         if (!AnimatorTriggerPlayback.HasParameter(m_animator, parameters.PhaseParameter, AnimatorControllerParameterType.Int) ||
             !AnimatorTriggerPlayback.HasParameter(m_animator, parameters.AdvanceTrigger, AnimatorControllerParameterType.Trigger))
         {
             Debug.LogError($"[S2P2 Motion] AnimatorにInt {parameters.PhaseParameter} とTrigger {parameters.AdvanceTrigger} が必要です。", owner);
+            S2P2GroundActionLog.Warn(owner, "Motion", $"初期化中止: Int {parameters.PhaseParameter} / Trigger {parameters.AdvanceTrigger} の登録または型が不正");
             return false;
         }
 
@@ -88,7 +102,8 @@ public sealed class S2P2GroundMotionRunner
         out string error, bool drawValidPrediction = true)
     {
         // 区間の再生条件とカーブの設定を検証します。
-        error = "区間・速度倍率・Animatorが未設定です。";
+        error = $"区間・速度倍率・Animatorが不正です。Initialized={m_initialized}, Animator={m_animator != null}, " +
+            $"Body={m_body != null}, Segment={segment != null}, Speed={speed}";
         if (!m_initialized || m_animator == null || m_body == null || segment == null ||
             !MotionCurveAxis.IsFinite(speed) || speed <= 0f ||
             !MotionCurveAxis.IsFinite(segment.Speed * speed))
@@ -120,9 +135,10 @@ public sealed class S2P2GroundMotionRunner
                 segment.PositionExcursionScale, segment.RotationExcursionScale, (float)i / count);
             if (samples != null) samples[i + 1] = pose;
 
-            if (firstRejectedIndex < 0 && (!IsSafe(pose) || !CanTraverse(previous, pose)))
+            if (firstRejectedIndex < 0 && !TryValidatePose(previous, pose, out string rejection))
             {
-                error = "移動・回転曲線上でFootprintがNavMesh外へ出ます。";
+                error = $"移動・回転曲線上でFootprintがNavMesh外へ出ます。Sample={i}/{count}, " +
+                    $"NormalizedTime={(float)i / count:F3}, Position={pose.position}, Rotation={pose.rotation.eulerAngles}, 理由={rejection}";
                 if (samples == null) return false;
 
                 firstRejectedIndex = i + 1;
@@ -149,10 +165,20 @@ public sealed class S2P2GroundMotionRunner
     /// <returns>true：クリップ再生要求とモーション準備に成功しました。false：再生できませんでした。</returns>
     public bool TryPlay(S2P2GroundMotionSegment segment, S2P2GroundAnimationPhase phase, Vector3 euler, float speed = 1f, bool requireCurve = true)
     {
+        // 試行単位で監視情報を初期化し、要求内容を記録します。
+        m_tracePhase = phase;
+        m_traceIdentifier = segment?.StateIdentifier;
+        m_traceTrigger = phase == S2P2GroundAnimationPhase.START ? segment?.StartTrigger : m_parameters?.AdvanceTrigger;
+        m_traceLastStatus = null;
+        S2P2GroundActionLog.Info(m_owner, "Motion",
+            $"区間要求: Phase={phase}, Trigger={m_traceTrigger}, 監視State/Tag={m_traceIdentifier}, " +
+            $"移動量={segment?.Translation}, 回転量={euler}, 速度={segment?.Speed * speed}, Curve={(segment != null && segment.Curve != null ? segment.Curve.name : "未設定")}");
+
         // 安全性を事前検証し、不適切な区間は再生しません。
         if (!CanPlay(segment, euler, speed, requireCurve, out string error))
         {
             Debug.LogWarning("[S2P2 Motion] " + error, m_owner);
+            S2P2GroundActionLog.Warn(m_owner, "Motion", $"事前検証NG: Phase={phase}, State={m_traceIdentifier}, {error}");
             return false;
         }
 
@@ -161,6 +187,7 @@ public sealed class S2P2GroundMotionRunner
         if (!AnimatorTriggerPlayback.HasParameter(m_animator, trigger, AnimatorControllerParameterType.Trigger))
         {
             Debug.LogError($"[S2P2 Motion] Triggerが未設定または型が不正です: {trigger} / {segment.StateIdentifier}", m_owner);
+            S2P2GroundActionLog.Warn(m_owner, "Motion", $"再生中止: Trigger={trigger} の登録または型が不正, State={m_traceIdentifier}");
             return false;
         }
 
@@ -169,7 +196,11 @@ public sealed class S2P2GroundMotionRunner
         m_hasCurve = segment.Curve != null;
         var start = new Pose(m_body.position, m_body.rotation);
         if (m_hasCurve && !m_playback.TryStart(segment.Curve, start, segment.Translation, euler, 0f, 1f,
-                segment.PositionExcursionScale, segment.RotationExcursionScale, out error)) return false;
+                segment.PositionExcursionScale, segment.RotationExcursionScale, out error))
+        {
+            S2P2GroundActionLog.Warn(m_owner, "Motion", $"再生中止: MotionCurvePlayback準備失敗, {error}");
+            return false;
+        }
 
         // 正常終了判定に使用する目標姿勢を先に計算します。
         m_endPose = m_hasCurve ? MotionCurveEvaluator.Evaluate(segment.Curve, start, segment.Translation, euler,
@@ -187,6 +218,9 @@ public sealed class S2P2GroundMotionRunner
             return false;
         }
 
+        S2P2GroundActionLog.Info(m_owner, "Motion",
+            $"Trigger発行: {trigger}, ActionPhase={phase}, 開始座標={start.position}, 目標座標={m_endPose.position}, " +
+            $"開始回転={start.rotation.eulerAngles}, 目標回転={m_endPose.rotation.eulerAngles}");
         return true;
     }
 
@@ -211,6 +245,17 @@ public sealed class S2P2GroundMotionRunner
             return;
         }
 
+        // 監視状態の変化だけを通知し、長い区間や待機中でもログを連続出力しません。
+        if (m_traceLastStatus != status)
+        {
+            S2P2GroundActionLog.Info(m_owner, "Motion",
+                $"Animator監視: {status}, NormalizedTime={normalizedTime:F3}, {GetAnimatorDetail()}");
+            if (status == AnimatorTriggerPlayback.Status.COMPLETED)
+                S2P2GroundActionLog.Info(m_owner, "Motion", $"Animator終端到達・物理終端確認: {GetPoseDetail()}");
+
+            m_traceLastStatus = status;
+        }
+
         if (status == AnimatorTriggerPlayback.Status.WAITING) return;
 
         // 移動カーブはTrigger発行時刻ではなく、対象Stateの実再生時刻に同期させます。
@@ -225,6 +270,9 @@ public sealed class S2P2GroundMotionRunner
         IsCompleted = !m_hasCurve || (m_playback.IsEndPoseSubmitted &&
             Vector3.Distance(m_body.position, m_endPose.position) <= m_parameters.PositionTolerance &&
             Quaternion.Angle(m_body.rotation, m_endPose.rotation) <= m_parameters.RotationTolerance);
+
+        if (IsCompleted)
+            S2P2GroundActionLog.Info(m_owner, "Motion", $"区間完了: {GetAnimatorDetail()}, {GetPoseDetail()}");
     }
 
     /// <summary>物理フレームで最新の曲線姿勢を適用します。</summary>
@@ -234,7 +282,7 @@ public sealed class S2P2GroundMotionRunner
         if (Failed || IsCompleted || !m_hasCurve || !m_playback.TryGetPendingPose(out Pose pose)) return;
 
         // 再生中も地形の安全条件を再検証します。
-        if (!IsSafe(pose) || !CanTraverse(new Pose(m_body.position, m_body.rotation), pose))
+        if (!TryValidatePose(new Pose(m_body.position, m_body.rotation), pose, out string rejection))
         {
             // 事前予測が通過しても、再生中に拒否された物理姿勢を別途表示します。
             if (CanDrawPrediction())
@@ -242,7 +290,8 @@ public sealed class S2P2GroundMotionRunner
                 DrawPrediction(new[] { new Pose(m_body.position, m_body.rotation), pose }, 1);
             }
 
-            Fail("再生中にFootprintの安全条件を満たさなくなりました。");
+            Fail($"再生中にFootprintの安全条件を満たさなくなりました。Position={pose.position}, " +
+                $"Rotation={pose.rotation.eulerAngles}, 理由={rejection}");
             return;
         }
 
@@ -313,6 +362,26 @@ public sealed class S2P2GroundMotionRunner
         DrawPrediction(new[] { start, end }, 1);
     }
 
+    /// <summary>元の安全検証順序を維持し、拒否理由を取得します。</summary>
+    /// <param name="from">移動前の姿勢。</param>
+    /// <param name="to">検証対象の姿勢。</param>
+    /// <param name="reason">最初に失敗した検証の内容。</param>
+    /// <returns>true：安全条件を満たします。false：姿勢または経路が不正です。</returns>
+    private bool TryValidatePose(Pose from, Pose to, out string reason)
+    {
+        // まず元の占有範囲検証を実施し、失敗時の参照不足と範囲NGを区別します。
+        if (!IsSafe(to))
+        {
+            reason = m_refs == null || m_refs.NavMeshSurface == null || m_refs.NavMeshFootprint == null || m_owner.Navigation == null
+                ? "NavMeshSurface / Footprint / BossNavigation / PhaseReferences の参照不足"
+                : "指定姿勢のFootprint底面がNavMesh上の許容範囲を満たさない";
+            return false;
+        }
+
+        // その姿勢までの頂点移動経路を検証します。
+        return CanTraverse(from, to, out reason);
+    }
+
     /// <summary>指定姿勢でNavMesh内にFootprintが収まるか確認します。</summary>
     /// <param name="pose">検証するワールド姿勢。</param>
     /// <returns>true：指定姿勢でFootprintの安全条件を満たします。false：条件を満たさないか参照が不足しています。</returns>
@@ -323,14 +392,20 @@ public sealed class S2P2GroundMotionRunner
     /// <summary>予測姿勢間の各底面頂点がNavMeshの穴・境界を横切らないか確認します。</summary>
     /// <param name="from">移動前のワールド姿勢。</param>
     /// <param name="to">移動先のワールド姿勢。</param>
+    /// <param name="reason">失敗した頂点・検証条件。</param>
     /// <returns>true：全底面頂点の移動経路がNavMesh上で有効です。false：経路または投影が不正です。</returns>
-    private bool CanTraverse(Pose from, Pose to)
+    private bool CanTraverse(Pose from, Pose to, out string reason)
     {
         // 両姿勢の底面頂点を取得し、対応関係を確認します。
         var footprint = m_refs.NavMeshFootprint;
         var fromCorners = footprint.GetWorldCorners(m_body.transform, from.position, from.rotation);
         var toCorners = footprint.GetWorldCorners(m_body.transform, to.position, to.rotation);
-        if (fromCorners.Length == 0 || fromCorners.Length != toCorners.Length) return false;
+        reason = string.Empty;
+        if (fromCorners.Length == 0 || fromCorners.Length != toCorners.Length)
+        {
+            reason = $"Footprint頂点不足または数が不一致: From={fromCorners.Length}, To={toCorners.Length}";
+            return false;
+        }
 
         // 対象のNavMesh Surfaceと同じエージェント種別を使用します。
         var filter = new NavMeshQueryFilter
@@ -343,11 +418,66 @@ public sealed class S2P2GroundMotionRunner
         for (int i = 0; i < fromCorners.Length; ++i)
         {
             if ((fromCorners[i] - toCorners[i]).sqrMagnitude <= MIN_PATH_DISTANCE_SQUARED) continue;
-            if (!NavMesh.SamplePosition(fromCorners[i], out var start, NAV_SAMPLE_DISTANCE, filter) ||
-                !NavMesh.SamplePosition(toCorners[i], out var end, NAV_SAMPLE_DISTANCE, filter) ||
-                NavMesh.Raycast(start.position, end.position, out _, filter)) return false;
+            if (!NavMesh.SamplePosition(fromCorners[i], out var start, NAV_SAMPLE_DISTANCE, filter))
+            {
+                reason = $"Corner[{i}] 開始位置のNavMesh投影失敗: {fromCorners[i]}";
+                return false;
+            }
+
+            if (!NavMesh.SamplePosition(toCorners[i], out var end, NAV_SAMPLE_DISTANCE, filter))
+            {
+                reason = $"Corner[{i}] 終了位置のNavMesh投影失敗: {toCorners[i]}";
+                return false;
+            }
+
+            if (NavMesh.Raycast(start.position, end.position, out var hit, filter))
+            {
+                reason = $"Corner[{i}] NavMesh境界・穴を横切る: From={start.position}, To={end.position}, Hit={hit.position}";
+                return false;
+            }
         }
         return true;
+    }
+
+    /// <summary>Animatorの現在の監視対象、再生時刻、遷移状況を取得します。</summary>
+    /// <returns>区間とAnimatorの観測情報。</returns>
+    private string GetAnimatorDetail()
+    {
+        // レイヤーやAnimator自体の喪失時も失敗理由を表示できるようにします。
+        string detail = $"Phase={m_tracePhase}, Trigger={m_traceTrigger}, State/Tag={m_traceIdentifier}, Layer={m_layer}, 経過={m_elapsed:F2}s";
+        if (m_animator == null || !m_animator.isActiveAndEnabled || m_animator.runtimeAnimatorController == null ||
+            m_layer < 0 || m_layer >= m_animator.layerCount) return detail + ", Animator監視不可";
+
+        // 現Stateと遷移先のハッシュ・時刻を区別します。
+        var current = m_animator.GetCurrentAnimatorStateInfo(m_layer);
+        var currentClips = m_animator.GetCurrentAnimatorClipInfo(m_layer);
+        string currentClip = currentClips.Length > 0 && currentClips[0].clip != null ? currentClips[0].clip.name : "-";
+        detail += $", CurrentHash={current.fullPathHash}, CurrentClip={currentClip}, Time={current.normalizedTime:F3}, Loop={current.loop}";
+        if (m_parameters != null && AnimatorTriggerPlayback.HasParameter(m_animator,
+            m_parameters.PhaseParameter, AnimatorControllerParameterType.Int))
+            detail += $", AnimatorPhase={m_animator.GetInteger(m_parameters.PhaseParameter)}";
+        if (m_animator.IsInTransition(m_layer))
+        {
+            var next = m_animator.GetNextAnimatorStateInfo(m_layer);
+            var nextClips = m_animator.GetNextAnimatorClipInfo(m_layer);
+            string nextClip = nextClips.Length > 0 && nextClips[0].clip != null ? nextClips[0].clip.name : "-";
+            detail += $", NextHash={next.fullPathHash}, NextClip={nextClip}, NextTime={next.normalizedTime:F3}, NextLoop={next.loop}";
+        }
+
+        return detail;
+    }
+
+    /// <summary>物理終端との差分を取得します。</summary>
+    /// <returns>現在姿勢・目標姿勢・終端許容誤差。</returns>
+    private string GetPoseDetail()
+    {
+        if (m_body == null || m_parameters == null) return "Rigidbody / Parameters監視不可";
+        if (!m_hasCurve) return "MotionCurveなし";
+
+        return $"現在座標={m_body.position}, 目標座標={m_endPose.position}, " +
+            $"位置誤差={Vector3.Distance(m_body.position, m_endPose.position):F3}/{m_parameters.PositionTolerance:F3}m, " +
+            $"回転誤差={Quaternion.Angle(m_body.rotation, m_endPose.rotation):F3}/{m_parameters.RotationTolerance:F3}°, " +
+            $"終端提出済み={m_playback.IsEndPoseSubmitted}";
     }
 
     /// <summary>ランナーの異常を通知して失敗状態にします。</summary>
@@ -356,6 +486,7 @@ public sealed class S2P2GroundMotionRunner
     {
         // 操作・実行結果を通知します。
         Debug.LogWarning("[S2P2 Motion] " + message, m_owner);
+        S2P2GroundActionLog.Warn(m_owner, "Motion", $"中止: {message}, {GetAnimatorDetail()}, {GetPoseDetail()}");
         Failed = true;
     }
 }

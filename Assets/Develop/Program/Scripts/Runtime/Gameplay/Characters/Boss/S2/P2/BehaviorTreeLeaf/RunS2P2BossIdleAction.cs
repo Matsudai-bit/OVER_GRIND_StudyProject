@@ -32,7 +32,10 @@ public partial class RunS2P2BossIdleAction : Action
         // 必要な参照と処理条件を確認します。
         if (owner == null || owner.PhaseController == null ||
             !owner.PhaseController.TryGetCurrentPhaseComponent<S2P2BossInterruptCoordinator>(out m_coordinator))
+        {
+            S2P2GroundActionLog.Warn(owner, "Graph/Idle", "ControllerObject / PhaseController / InterruptCoordinator が未取得");
             return Status.Failure;
+        }
 
         // 処理結果を呼び出し元へ返します。
         return m_coordinator.TryRequestNormal<S2P2BossIdleState>(out m_ticket)

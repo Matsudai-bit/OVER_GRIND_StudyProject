@@ -25,33 +25,51 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
     protected override bool TryStartAction()
     {
         // 必要参照と踏みつけの実行条件を検証します。
-        if (!InitializeGround(type => type == m_attackType, OnImpact) ||
-            !Owner.TryGetComponent<BossStateCoolTimeManager>(out var manager) ||
-            !manager.IsReady<S2P2BossStompState>() || m_ground.HasActiveWave ||
-            PlayerDistance > Parameters.StompRange ||
-            Mathf.Abs(GetSignedAngle(Player.position)) > m_refs.StateParameters.TurnTolerance)
-            return false;
+        if (!InitializeGround(type => type == m_attackType, OnImpact)) return false;
+        if (!Owner.TryGetComponent<BossStateCoolTimeManager>(out var manager))
+            return RejectStart("BossStateCoolTimeManager未設定");
+        if (!manager.IsReady<S2P2BossStompState>()) return RejectStart("クールタイム中");
+        if (m_ground.HasActiveWave) return RejectStart("前回の衝撃波が残留中");
+
+        TraceInfo($"踏みつけ開始判定: 距離={PlayerDistance:F2}/{Parameters.StompRange:F2}m, " +
+            $"角度={GetSignedAngle(Player.position):F2}° (許容±{m_refs.StateParameters.TurnTolerance:F2}°)");
+        if (PlayerDistance > Parameters.StompRange) return RejectStart("攻撃可能距離外");
+        if (Mathf.Abs(GetSignedAngle(Player.position)) > m_refs.StateParameters.TurnTolerance)
+            return RejectStart("正面許容角度外");
 
         // プレイヤー位置に応じて前脚を選び、攻撃・波の発生地点・モーションを対応させます。
         m_leg = S2P2BossDecision.SelectStompLeg(Body.transform, Player.position, m_ground.PreviousStompLeg);
         m_attackType = m_leg == S2P2WeakCableId.FL ? S2P2BossAttackType.STOMP_FL : S2P2BossAttackType.STOMP_FR;
         m_origin = m_leg == S2P2WeakCableId.FL ? m_refs.StompWaveOriginFL : m_refs.StompWaveOriginFR;
         m_set = Parameters.GetStomp(m_leg);
+        TraceInfo($"選択脚={m_leg}, 攻撃={m_attackType}, 波Origin={(m_origin != null ? m_origin.name : "未設定")}");
 
         // 波のPrefabと各アニメーション区間を検証します。
+        string waveError = null;
         if (m_origin == null || m_ground.StompWavePrefab == null || m_set == null ||
             m_set.Start == null || m_set.Loop == null || m_set.End == null ||
-            !m_ground.StompWavePrefab.TryValidate(out _))
+            !m_ground.StompWavePrefab.TryValidate(out waveError))
         {
             Debug.LogError("[S2P2 Stomp] 波Prefab・発生Transform・クリップ設定を確認してください。", Owner);
-            return false;
+            return RejectStart($"波または脚別設定が不正: Origin={m_origin != null}, " +
+                $"Prefab={m_ground.StompWavePrefab != null}, START={m_set?.Start != null}, " +
+                $"LOOP={m_set?.Loop != null}, END={m_set?.End != null}, 波検証={waveError ?? "未実施"}");
         }
 
         // 開始区間を再生できた場合だけ踏みつけ履歴を更新します。
         m_phase = S2P2GroundAnimationPhase.START;
-        if (!TryPlay(m_set.Start)) return false;
+        if (!TryPlay(m_set.Start)) return RejectStart("START再生要求失敗");
         m_ground.RecordStomp(m_leg);
         return true;
+    }
+
+    /// <summary>踏みつけ開始の拒否理由を通知します。</summary>
+    /// <param name="reason">実行を開始できない理由。</param>
+    /// <returns>開始失敗としてfalse。</returns>
+    private bool RejectStart(string reason)
+    {
+        TraceWarning($"踏みつけ開始中止: {reason}");
+        return false;
     }
 
     /// <summary>踏みつけ開始クリップの着地イベントで一度だけ独立波を発生させます。</summary>
@@ -61,6 +79,7 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
         // 開始Clipでの重複着地イベントを無視します。
         if (m_phase != S2P2GroundAnimationPhase.START || m_impact) return;
         m_impact = true;
+        TraceInfo($"着地イベント受信: {type}, 波発生位置={m_origin.position}");
 
         // ボスStateとは独立した波を生成し、開始できなかった場合は破棄します。
         m_wave = Object.Instantiate(m_ground.StompWavePrefab, m_origin.position, Quaternion.identity);
@@ -68,19 +87,24 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
         {
             Object.Destroy(m_wave.gameObject);
             m_waveFailed = true;
+            TraceWarning("衝撃波開始失敗: TryBegin=false");
             return;
         }
 
         // 成功した波をPhaseRootに登録し、後続の地上攻撃選択でも参照できるようにします。
         m_ground.TrackWave(m_wave);
+        TraceInfo("衝撃波生成成功");
     }
 
     /// <summary>波の発生・完了状態に応じて反復または復帰区間へ進みます。</summary>
     protected override void OnSegmentCompleted()
     {
+        TraceInfo($"区間終了: {m_phase}, 着地={m_impact}, 波生成失敗={m_waveFailed}, 波稼働中={m_wave != null && !m_wave.IsCompleted}");
+
         // 復帰Clipの末端で行動を完了し、クールタイムを開始します。
         if (m_phase == S2P2GroundAnimationPhase.END)
         {
+            TraceInfo($"踏みつけ完了条件成立: クールタイム={m_refs.DecisionParameters.StompCoolTime:F2}s");
             CompleteAction(m_refs.DecisionParameters.StompCoolTime);
             return;
         }
@@ -89,6 +113,7 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
         if (!m_impact || m_waveFailed)
         {
             Debug.LogError("[S2P2 Stomp] 開始Clipに有効な踏みつけAttackStartイベントがありません。", Owner);
+            TraceWarning(m_waveFailed ? "踏みつけ中止: 波初期化失敗" : "踏みつけ中止: 有効な着地イベント未受信");
             FailAction();
             return;
         }
@@ -97,11 +122,13 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
         if (m_wave != null && !m_wave.IsCompleted)
         {
             m_phase = S2P2GroundAnimationPhase.LOOP;
+            TraceInfo("LOOP継続: 衝撃波の終了待ち");
             if (!TryPlay(m_set.Loop)) FailAction();
         }
         else
         {
             m_phase = S2P2GroundAnimationPhase.END;
+            TraceInfo("ENDへ移行: 衝撃波終了");
             if (!TryPlay(m_set.End)) FailAction();
         }
     }
@@ -109,6 +136,12 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
     /// <summary>指定踏みつけ区間を現在のPhase値と速度倍率で再生します。</summary>
     /// <param name="segment">再生・検証対象のアニメーション区間設定。</param>
     /// <returns>true：踏みつけ区間を再生できました。false：再生できませんでした。</returns>
-    private bool TryPlay(S2P2GroundMotionSegment segment) =>
-        m_motion.TryPlay(segment, m_phase, segment.Euler, m_set.SpeedMultiplier, false);
+    private bool TryPlay(S2P2GroundMotionSegment segment)
+    {
+        if (m_motion.TryPlay(segment, m_phase, segment.Euler, m_set.SpeedMultiplier, false))
+            return true;
+
+        TraceWarning($"踏みつけ中止: {m_phase} の再生要求失敗");
+        return false;
+    }
 }

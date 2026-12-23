@@ -28,50 +28,86 @@ public partial class RunS2P2BossGroundStompAction : Action
         m_coordinator = null;
         m_ticket = null;
         m_phase = 0;
-
-        // 調停器・地上設定・波の残留・クールタイム・連続攻撃制限を確認します。
         var owner = ControllerObject?.Value;
-        if (owner == null || owner.PhaseController == null ||
-            !owner.PhaseController.TryGetCurrentPhaseComponent<S2P2BossInterruptCoordinator>(out m_coordinator) ||
-            !owner.PhaseController.TryGetCurrentPhaseComponent<S2P2BossGroundReferences>(out var ground) ||
-            ground.HasActiveWave || !owner.TryGetComponent<BossStateCoolTimeManager>(out var manager) ||
-            !manager.IsReady<S2P2BossStompState>() ||
-            (ground.LastGroundAction == S2P2BossActionId.STOMP && !(AllowRepeatedStompForTesting?.Value ?? false)))
-            return Status.Failure;
+        S2P2GroundActionLog.Info(owner, "Graph/Stomp", "踏みつけシーケンス開始");
+
+        // 必須参照を取得し、拒否理由を個別に通知します。
+        if (owner == null || owner.PhaseController == null)
+            return Reject("ControllerObject または PhaseController が未設定");
+        if (!owner.PhaseController.TryGetCurrentPhaseComponent<S2P2BossInterruptCoordinator>(out m_coordinator))
+            return Reject("InterruptCoordinator が未登録");
+        if (!owner.PhaseController.TryGetCurrentPhaseComponent<S2P2BossGroundReferences>(out var ground))
+            return Reject("GroundReferences が未登録");
+        if (ground.HasActiveWave)
+            return Reject("前回の衝撃波が残留中");
+        if (!owner.TryGetComponent<BossStateCoolTimeManager>(out var manager))
+            return Reject("BossStateCoolTimeManager が未設定");
+        if (!manager.IsReady<S2P2BossStompState>())
+            return Reject("踏みつけクールタイム中");
+        if (ground.LastGroundAction == S2P2BossActionId.STOMP && !(AllowRepeatedStompForTesting?.Value ?? false))
+            return Reject("連続踏みつけ禁止（repeat test OFF）");
 
         // 旋回から地上攻撃シーケンスを開始します。
-        return m_coordinator.TryRequestNormal<S2P2BossTurnState>(out m_ticket) ? Status.Running : Status.Failure;
+        return Request<S2P2BossTurnState>();
     }
 
     /// <summary>現在のチケットの結果を確認し次の地上Stateへ進みます。</summary>
     /// <returns>全State完了時はSuccess、実行継続中はRunning、要求失敗時はFailure。</returns>
     protected override Status OnUpdate()
     {
-        // 要求チケットの成功・失敗・実行中を評価します。
-        if (m_ticket == null) return Status.Failure;
+        // チケットが終端に達するまで待機し、途中経過は調停器側で通知します。
+        if (m_ticket == null) return Reject("State要求チケットがありません");
         if (!m_ticket.IsFinished) return Status.Running;
 
-        // 要求チケットの成功・失敗・実行中を評価します。
-        if (m_ticket.Status != S2P2BossRequestStatus.SUCCEEDED) return Status.Failure;
+        if (m_ticket.Status != S2P2BossRequestStatus.SUCCEEDED)
+            return Reject($"State要求終了: {m_ticket.StateName} / {m_ticket.Status}");
 
-        // 前区間の成功後にだけ、接近・踏みつけ・完了へ順番に進みます。
+        S2P2GroundActionLog.Info(ControllerObject?.Value, "Graph/Stomp", $"{m_ticket.StateName} 成功");
+
+        // 前Stateが成功した場合だけ次の行動を要求します。
         ++m_phase;
         switch (m_phase)
         {
             case 1:
-                return m_coordinator.TryRequestNormal<S2P2BossStompApproachState>(out m_ticket)
-                    ? Status.Running : Status.Failure;
+                return Request<S2P2BossStompApproachState>();
             case 2:
-                return m_coordinator.TryRequestNormal<S2P2BossStompState>(out m_ticket)
-                    ? Status.Running : Status.Failure;
+                return Request<S2P2BossStompState>();
             default:
+                S2P2GroundActionLog.Info(ControllerObject?.Value, "Graph/Stomp", "踏みつけシーケンス成功");
                 return Status.Success;
         }
+    }
+
+    /// <summary>次のStateを調停器に要求し結果を通知します。</summary>
+    /// <typeparam name="TState">要求するState型。</typeparam>
+    /// <returns>受付時はRunning、拒否時はFailure。</returns>
+    private Status Request<TState>() where TState : StateBase<BossController>
+    {
+        // 調停器側で実際の拒否理由・実行状態を記録します。
+        if (!m_coordinator.TryRequestNormal<TState>(out m_ticket))
+            return Reject($"{typeof(TState).Name} の予約を拒否されました");
+
+        S2P2GroundActionLog.Info(ControllerObject?.Value, "Graph/Stomp", $"State予約: {typeof(TState).Name}");
+        return Status.Running;
+    }
+
+    /// <summary>Graphの中止理由を通知して失敗を返します。</summary>
+    /// <param name="reason">開始または継続できない理由。</param>
+    /// <returns>Behavior GraphのFailure。</returns>
+    private Status Reject(string reason)
+    {
+        S2P2GroundActionLog.Warn(ControllerObject?.Value, "Graph/Stomp", $"中止: {reason}");
+        return Status.Failure;
     }
 
     /// <summary>未実行の予約を取り消し参照を解除します。</summary>
     protected override void OnEnd()
     {
+        // 外部からGraphが停止された場合も、現在の要求状態を記録します。
+        if (m_ticket != null && !m_ticket.IsFinished)
+            S2P2GroundActionLog.Warn(ControllerObject?.Value, "Graph/Stomp",
+                $"Graph終了（未完了）: {m_ticket.StateName} / {m_ticket.Status}");
+
         m_coordinator?.CancelQueuedNormal(m_ticket);
         m_ticket = null;
         m_coordinator = null;

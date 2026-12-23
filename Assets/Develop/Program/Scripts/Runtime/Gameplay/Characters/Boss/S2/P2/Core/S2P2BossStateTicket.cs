@@ -18,6 +18,8 @@ public sealed class S2P2BossStateTicket
 
     /// <summary>要求の優先度。</summary>
     public S2P2BossRequestPriority Priority => m_priority;
+    /// <summary>要求対象のState型名。</summary>
+    public string StateName => m_stateType.Name;
     /// <summary>要求の状態。</summary>
     public S2P2BossRequestStatus Status => m_status;
     /// <summary>要求が終端状態に達したか。</summary>
