@@ -72,6 +72,20 @@ public sealed class S2P2BossGroundParameterEditor : Editor
             EditorUi.Number(serializedObject.FindProperty("m_positionTolerance"), "位置許容誤差 (m)", 0.001f);
             EditorUi.Number(serializedObject.FindProperty("m_rotationTolerance"), "回転許容誤差 (°)", 0.001f);
         }
+
+        // 移動試行のデバッグ設定をひとまとめに表示します。
+        using (EditorUi.Card("移動予測デバッグ", Tone.DETAIL))
+        {
+            EditorUi.Property(serializedObject, "m_showMotionPrediction", "予測線を表示");
+            using (new EditorGUI.DisabledScope(!serializedObject.FindProperty("m_showMotionPrediction").boolValue))
+            {
+                EditorUi.Number(serializedObject.FindProperty("m_predictionDisplaySeconds"), "表示時間 (s)", 0.1f);
+                EditorUi.Property(serializedObject, "m_showPredictionFootprint", "Footprintも表示");
+            }
+
+            EditorUi.Note("Play中のScene / Gameビュー（GizmosをON）の試行ごとに表示します。");
+            EditorUi.Note("緑：検証通過 / 赤：失敗箇所（×） / 黄：失敗後の未検証経路 / 水色：開始位置");
+        }
     }
 
     /// <summary>左右旋回のクリップと回転量関連設定を描画します。</summary>

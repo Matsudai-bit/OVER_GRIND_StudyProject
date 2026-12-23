@@ -53,6 +53,16 @@ public sealed class S2P2BossGroundParameterAsset : ScriptableObject
     [SerializeField, Min(0.001f)] private float m_positionTolerance = 0.05f;
     // 区間終端の回転許容誤差。
     [SerializeField, Min(0.001f)] private float m_rotationTolerance = 0.5f;
+    // 移動・旋回の予測線を表示するか。
+    [Header("移動予測デバッグ")]
+    [SerializeField, Tooltip("Editor / Development Buildで試行ごとに予測線を表示")]
+    private bool m_showMotionPrediction = true;
+    // 予測線を残す秒数。
+    [SerializeField, Min(0.1f), Tooltip("各試行の予測線を表示する秒数")]
+    private float m_predictionDisplaySeconds = 5f;
+    // Rootの予測線に加え、底面頂点の経路と占有範囲を表示するか。
+    [SerializeField, Tooltip("Footprint底面の4頂点の予測経路と開始・終端・失敗姿勢を表示")]
+    private bool m_showPredictionFootprint = true;
 
     /// <summary>Animatorで区間番号を管理する整数パラメータ名。</summary>
     public string PhaseParameter => m_phaseParameter;
@@ -74,6 +84,12 @@ public sealed class S2P2BossGroundParameterAsset : ScriptableObject
     public float PositionTolerance => m_positionTolerance;
     /// <summary>終端姿勢の回転許容誤差（度）。</summary>
     public float RotationTolerance => m_rotationTolerance;
+    /// <summary>移動・旋回の予測線を表示するか。</summary>
+    public bool ShowMotionPrediction => m_showMotionPrediction;
+    /// <summary>各試行の予測線を表示する秒数。</summary>
+    public float PredictionDisplaySeconds => Mathf.Max(0.1f, m_predictionDisplaySeconds);
+    /// <summary>Footprintの予測線を表示するか。</summary>
+    public bool ShowPredictionFootprint => m_showPredictionFootprint;
 
     /// <summary>旋回方向・区間に対応する設定を返します。</summary>
     /// <param name="right">true：右旋回。false：左旋回。</param>

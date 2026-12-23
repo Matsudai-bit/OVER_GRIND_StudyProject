@@ -44,7 +44,7 @@ public sealed class S2P2BossStompApproachState : S2P2GroundStateBase<S2P2BossSto
         bool shouldStop = CanStompNow() || Player == null ||
             Mathf.Abs(GetSignedAngle(Player.position)) > m_refs.StateParameters.TurnTolerance ||
             m_loopCount >= Parameters.MaxApproachLoops ||
-            !m_motion.CanPlay(m_set.Loop, m_set.Loop.Euler, m_set.SpeedMultiplier, true, out _);
+            !m_motion.CanPlay(m_set.Loop, m_set.Loop.Euler, m_set.SpeedMultiplier, true, out _, drawValidPrediction: false);
         if (shouldStop)
         {
             m_phase = S2P2GroundAnimationPhase.END;

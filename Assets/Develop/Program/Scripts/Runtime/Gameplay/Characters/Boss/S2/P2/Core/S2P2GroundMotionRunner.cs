@@ -82,33 +82,62 @@ public sealed class S2P2GroundMotionRunner
     /// <param name="speed">区間に適用する再生速度倍率。</param>
     /// <param name="requireCurve">MotionCurveの登録を必須とするか。</param>
     /// <param name="error">設定不備の詳細を返す出力先。</param>
+    /// <param name="drawValidPrediction">true：成功時も表示。false：失敗時のみ表示（継続可否の確認用）。</param>
     /// <returns>true：区間を安全に再生できます。false：設定不備または安全条件を満たしません。</returns>
-    public bool CanPlay(S2P2GroundMotionSegment segment, Vector3 euler, float speed, bool requireCurve, out string error)
+    public bool CanPlay(S2P2GroundMotionSegment segment, Vector3 euler, float speed, bool requireCurve,
+        out string error, bool drawValidPrediction = true)
     {
         // 区間の再生条件とカーブの設定を検証します。
         error = "区間・速度倍率・Animatorが未設定です。";
         if (!m_initialized || m_animator == null || m_body == null || segment == null ||
             !MotionCurveAxis.IsFinite(speed) || speed <= 0f ||
-            !MotionCurveAxis.IsFinite(segment.Speed * speed)) return false;
-        if (!segment.TryValidate(euler, requireCurve, out error)) return false;
+            !MotionCurveAxis.IsFinite(segment.Speed * speed))
+        {
+            DrawInvalidPrediction(segment, euler);
+            return false;
+        }
+
+        if (!segment.TryValidate(euler, requireCurve, out error))
+        {
+            DrawInvalidPrediction(segment, euler);
+            return false;
+        }
+
         if (segment.Curve == null) return true;
 
-        // 開始姿勢から終端までサンプリングし、隣り合う予測姿勢間もNavMesh上に収まることを確認します。
+        // 表示が有効な試行だけ予測姿勢を保存します。先頭は現在の物理姿勢です。
         var start = new Pose(m_body.position, m_body.rotation);
         int count = Mathf.Clamp(m_parameters.PreflightSamples, 4, 64);
+        Pose[] samples = CanDrawPrediction() ? new Pose[count + 2] : null;
+        if (samples != null) samples[0] = start;
+
+        // 最初の安全性NGでNavMesh検証を打ち切ります。表示時のみ残区間の曲線評価を続けます。
+        int firstRejectedIndex = -1;
         Pose previous = start;
         for (int i = 0; i <= count; ++i)
         {
             Pose pose = MotionCurveEvaluator.Evaluate(segment.Curve, start, segment.Translation, euler,
                 segment.PositionExcursionScale, segment.RotationExcursionScale, (float)i / count);
-            if (!IsSafe(pose) || !CanTraverse(previous, pose))
+            if (samples != null) samples[i + 1] = pose;
+
+            if (firstRejectedIndex < 0 && (!IsSafe(pose) || !CanTraverse(previous, pose)))
             {
                 error = "移動・回転曲線上でFootprintがNavMesh外へ出ます。";
-                return false;
+                if (samples == null) return false;
+
+                firstRejectedIndex = i + 1;
             }
+
             previous = pose;
         }
-        return true;
+
+        // 成功時の事前確認と実再生時の二重表示は避け、失敗した試行はすべて表示します。
+        if (samples != null && (drawValidPrediction || firstRejectedIndex >= 0))
+        {
+            DrawPrediction(samples, firstRejectedIndex);
+        }
+
+        return firstRejectedIndex < 0;
     }
 
     /// <summary>PhaseとTriggerを設定し、Animatorの遷移による再生を要求します。</summary>
@@ -207,6 +236,12 @@ public sealed class S2P2GroundMotionRunner
         // 再生中も地形の安全条件を再検証します。
         if (!IsSafe(pose) || !CanTraverse(new Pose(m_body.position, m_body.rotation), pose))
         {
+            // 事前予測が通過しても、再生中に拒否された物理姿勢を別途表示します。
+            if (CanDrawPrediction())
+            {
+                DrawPrediction(new[] { new Pose(m_body.position, m_body.rotation), pose }, 1);
+            }
+
             Fail("再生中にFootprintの安全条件を満たさなくなりました。");
             return;
         }
@@ -236,6 +271,46 @@ public sealed class S2P2GroundMotionRunner
     public bool AcceptsEvent(AnimatorStateInfo state)
     {
         return !IsCompleted && !Failed && m_animation.AcceptsEvent(state);
+    }
+
+    /// <summary>現在の実行環境と設定で予測線を表示できるか確認します。</summary>
+    /// <returns>true：予測線を表示できます。false：表示OFF、参照不足、または通常Buildです。</returns>
+    private bool CanDrawPrediction() => (Application.isEditor || Debug.isDebugBuild) &&
+        m_parameters != null && m_parameters.ShowMotionPrediction && m_body != null;
+
+    /// <summary>予測姿勢と安全性NGの位置をデバッグ描画します。</summary>
+    /// <param name="samples">現在姿勢から終端までの予測姿勢。</param>
+    /// <param name="firstRejectedIndex">最初の安全性NGの番号。-1はすべて検証通過。</param>
+    private void DrawPrediction(Pose[] samples, int firstRejectedIndex)
+    {
+        // Footprintの表示は任意とし、参照不足時もRootの経路を表示します。
+        BossNavMeshFootprint footprint = m_parameters.ShowPredictionFootprint && m_refs != null
+            ? m_refs.NavMeshFootprint : null;
+
+        S2P2GroundPredictionDebug.Draw(samples, firstRejectedIndex,
+            m_parameters.PredictionDisplaySeconds, footprint, m_body.transform);
+    }
+
+    /// <summary>区間設定自体が無効な場合に予定変位の直線と失敗位置を表示します。</summary>
+    /// <param name="segment">要求された区間設定。未設定の場合は現在位置のみ表示します。</param>
+    /// <param name="euler">要求された回転差分（度）。</param>
+    private void DrawInvalidPrediction(S2P2GroundMotionSegment segment, Vector3 euler)
+    {
+        if (!CanDrawPrediction()) return;
+
+        // 曲線を評価できない場合は予定変位のみを赤で表示します。
+        var start = new Pose(m_body.position, m_body.rotation);
+        if (segment == null ||
+            !MotionCurveEvaluator.IsFinite(segment.Translation) ||
+            !MotionCurveEvaluator.IsFinite(euler))
+        {
+            DrawPrediction(new[] { start }, 0);
+            return;
+        }
+
+        var end = new Pose(start.position + start.rotation * segment.Translation,
+            start.rotation * Quaternion.Euler(euler));
+        DrawPrediction(new[] { start, end }, 1);
     }
 
     /// <summary>指定姿勢でNavMesh内にFootprintが収まるか確認します。</summary>
