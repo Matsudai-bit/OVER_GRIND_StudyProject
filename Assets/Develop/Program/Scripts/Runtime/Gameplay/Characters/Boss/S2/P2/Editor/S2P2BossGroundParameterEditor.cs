@@ -1,4 +1,7 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using OverGrind.EditorUI;
 using MotionCurves;
 using UnityEditor;
@@ -93,7 +96,73 @@ public sealed class S2P2BossGroundParameterEditor : Editor
             EditorUi.Property(serializedObject, "m_showGroundActionLog", "状態・中止理由を表示");
             EditorUi.Note("Consoleで S2P2 GroundTrace を検索。状態変更・判定結果のみ表示し、毎フレームは出力しません。");
             EditorUi.Note("通常ログ：開始・区間完了・成功。警告：中止・要求拒否・失敗。通常Buildでは追加ログを出力しません。");
+
+            DrawLatestLogExport();
         }
+    }
+
+    /// <summary>直近1回のPlay Modeログの状態と出力操作を表示します。</summary>
+    private static void DrawLatestLogExport()
+    {
+        // 記録中・出力可能・未記録を区別し、操作できない理由を表示します。
+        bool isPlaying = EditorApplication.isPlayingOrWillChangePlaymode || S2P2GroundLogRecorder.IsCapturing;
+        bool canExport = !isPlaying && S2P2GroundLogRecorder.HasCompletedRun;
+        if (isPlaying)
+        {
+            EditorUi.Status("記録中：Play Mode停止後に出力できます。", Tone.REFERENCE);
+        }
+        else if (canExport)
+        {
+            int count = S2P2GroundLogRecorder.EntryCount;
+            EditorUi.Status($"直前の実行：{count}件 / 開始 {S2P2GroundLogRecorder.StartTime}",
+                count > 0 ? Tone.SUCCESS : Tone.WARNING);
+            if (count == 0)
+                EditorUi.Note("対象ログがありません。地上行動ログの設定とP2の実行状況を確認してください。");
+            if (S2P2GroundLogRecorder.DroppedEntries > 0)
+                EditorUi.Status($"保持上限により古いログ {S2P2GroundLogRecorder.DroppedEntries} 件を省略しています。", Tone.WARNING);
+        }
+        else
+        {
+            EditorUi.Status("未記録：一度Play Modeで再現して停止してください。", Tone.REFERENCE);
+        }
+
+        // ファイル保存はボタン操作時のみ実行します。
+        using (new EditorGUI.DisabledScope(!canExport))
+        {
+            if (EditorUi.Button("直前のログを出力 (.txt)", Tone.BASIC))
+                ExportLatestLog();
+        }
+
+        EditorUi.Note("次回Play開始時に前回分を破棄します。Unityを閉じる前に必要なログを出力してください。");
+    }
+
+    /// <summary>保存先を選択して、直近1回のPlay Modeログをテキストファイルへ出力します。</summary>
+    private static void ExportLatestLog()
+    {
+        // 記録中に実行されないよう、操作直前にも確認します。
+        if (EditorApplication.isPlayingOrWillChangePlaymode || !S2P2GroundLogRecorder.HasCompletedRun)
+            return;
+
+        // 保存先はユーザーが選択します。キャンセル時は何も書き込みません。
+        string fileName = $"S2P2_GroundTrace_{DateTime.Now:yyyyMMdd_HHmmss}";
+        string path = EditorUtility.SaveFilePanel("直前の地上行動ログを出力",
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), fileName, "txt");
+        if (string.IsNullOrEmpty(path)) return;
+
+        // 日本語をWindowsでも読み取りやすいUTF-8 BOM付きで保存します。
+        try
+        {
+            File.WriteAllText(path, S2P2GroundLogRecorder.CreateReport(), new UTF8Encoding(true));
+        }
+        catch (Exception exception)
+        {
+            EditorUtility.DisplayDialog("ログ出力失敗", exception.Message, "閉じる");
+            return;
+        }
+
+        // 成功後に保存先を確認できるようにします。
+        if (EditorUtility.DisplayDialog("ログ出力完了", $"保存先:\n{path}", "保存先を表示", "閉じる"))
+            EditorUtility.RevealInFinder(path);
     }
 
     /// <summary>左右旋回のクリップと回転量関連設定を描画します。</summary>
@@ -267,6 +336,10 @@ public sealed class S2P2BossGroundParameterEditor : Editor
             "AnimatorにInt ActionPhase・開始Trigger・ActionAdvance Triggerを作成し、監視State名/Tagを登録します。",
             "全区間のLoop TimeをOFFにし、区間遷移はActionAdvanceとPhaseを条件にします。Has Exit TimeはOFF（末端はコードで待機）。",
             "MotionCurveEditorからフレーム/秒単位で編集・プレビューしたAssetを登録します。");
+        EditorUi.ManualSection("ログのファイル出力", Tone.REFERENCE,
+            "共通タブで地上行動ログをONにし、Play Modeで問題を再現します。",
+            "Play Mode停止後、直前のログを出力ボタンから保存先を選びます。自動保存は行いません。",
+            "次回のPlay開始で前回分は破棄されます。必要なログは先に保存してください。");
         EditorUi.ManualSection("調整時の注意", Tone.WARNING,
             "旋回LoopのY回転は既存StateParametersの基本角度から計算されます。",
             "接近の1Loop移動量はアニメーションの歩幅に合わせます。途中で縮小・打ち切りません。",
