@@ -3,6 +3,8 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.InputSystem;
+using UnityEngine.Localization;
+using UnityEngine.Localization.Settings;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
 using UnityEngine.Video;
@@ -21,12 +23,10 @@ public struct StoryPage
     private Sprite m_storyTexture;
 
     /// <summary>
-    /// ストーリーテキスト。
+    /// 翻訳表のKey。
     /// </summary>
-    [FormerlySerializedAs("storyText")]
     [SerializeField]
-    [TextArea(2, 5)]
-    private string m_storyText;
+    private string m_textKey;
 
     /// <summary>
     /// ストーリー動画。設定されている場合は、画像の代わりに再生されます。
@@ -40,9 +40,9 @@ public struct StoryPage
     public Sprite StoryTexture => m_storyTexture;
 
     /// <summary>
-    /// ストーリーテキストを取得します。
+    /// 翻訳表のKeyを取得する。
     /// </summary>
-    public string StoryText => m_storyText;
+    public string TextKey => m_textKey;
 
     /// <summary>
     /// ストーリー動画を取得します。設定されていない場合は null です。
@@ -209,6 +209,13 @@ public class StoryManager : MonoBehaviour
     /// </summary>
     [SerializeField]
     private StoryPage[] m_storyPages;
+
+    [Header("翻訳")]
+    /// <summary>
+    /// ストーリーの翻訳表。
+    /// </summary>
+    [SerializeField]
+    private LocalizedStringTable m_storyTable;
 
     [Header("すべてのストーリーページが終了したときに呼ぶ関数")]
     /// <summary>
@@ -443,12 +450,20 @@ public class StoryManager : MonoBehaviour
             return false;
         }
 
+        // 翻訳表が未設定の場合
+        if (m_storyTable == null || m_storyTable.IsEmpty)
+        {
+            // 警告を出して設定不足を返す
+            Debug.LogWarning("翻訳表が設定されていません");
+            return false;
+        }
+
         return true;
     }
 
     /// <summary>
-    /// 指定ページの画像を入れ替え、文章を準備します。
-    /// 文字の表示は StartTypewriter を呼ぶまで始まりません。
+    /// 指定ページの画像を入れ替え、文章の表示を初期化します。
+    /// 文章の読み込みは LoadMessageCoroutine で行います。
     /// </summary>
     /// <param name="pageIndex">表示するページ番号。</param>
     private void ApplyPage(int pageIndex)
@@ -468,12 +483,33 @@ public class StoryManager : MonoBehaviour
         StopTypewriter();
         m_isTextComplete = false;
 
-        // Inspector で入力された「\n」（2文字）を本物の改行に変換して保持する
-        string message = m_storyPages[pageIndex].StoryText ?? string.Empty;
-        m_currentMessage = message.Replace(ESCAPED_NEW_LINE, NEW_LINE);
-
         // フェードイン中は何も表示しない
         m_storyText.text = string.Empty;
+    }
+
+    /// <summary>
+    /// 指定ページの翻訳文を読み込む。
+    /// </summary>
+    /// <param name="pageIndex">読み込むページ番号。</param>
+    private IEnumerator LoadMessageCoroutine(int pageIndex)
+    {
+        m_currentMessage = string.Empty;
+        string key = m_storyPages[pageIndex].TextKey;
+
+        // Keyが未入力の場合
+        if (string.IsNullOrEmpty(key))
+        {
+            // 警告を出して読み込みを終える
+            Debug.LogWarning("翻訳表のKeyが設定されていません");
+            yield break;
+        }
+
+        // 選択中の言語の文章を読み込む
+        var handle = LocalizationSettings.StringDatabase.GetLocalizedStringAsync(m_storyTable.TableReference, key);
+        yield return handle;
+
+        // 入力された改行記号を改行に変換する
+        m_currentMessage = (handle.Result ?? string.Empty).Replace(ESCAPED_NEW_LINE, NEW_LINE);
     }
 
     /// <summary>
@@ -654,6 +690,9 @@ public class StoryManager : MonoBehaviour
     {
         // フェードイン中は入力と矢印の計測を止める
         m_isTransitioning = true;
+
+        // 翻訳文の読み込みを待つ
+        yield return LoadMessageCoroutine(m_currentPage);
 
         // 動画の0秒目が描かれるまで、暗いまま待つ
         yield return WaitForVideoReadyCoroutine();
@@ -940,6 +979,9 @@ public class StoryManager : MonoBehaviour
 
         // 矢印の待ち時間を初期化する
         ResetArrowTimer();
+
+        // 翻訳文の読み込みを待つ
+        yield return LoadMessageCoroutine(m_currentPage);
 
         // 動画の0秒目が描かれるまで、暗いまま待つ
         yield return WaitForVideoReadyCoroutine();
