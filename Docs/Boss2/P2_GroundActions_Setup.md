@@ -73,7 +73,7 @@ Animatorに上記の名前のInt（ActionPhase）と区間更新Trigger（Action
 
 ### 地上行動ログ（Play中）
 
-「共通」→「地上行動ログ」→「状態・中止理由を表示」をONにし、Consoleで `S2P2 GroundTrace` を検索します。Idle・旋回・接近・踏みつけの区間進行、要求拒否・割り込み・AnimatorやNavMeshの失敗理由を時系列で確認できます。初期値はONです。ログの読み方と調査手順は [P2_GroundAction_DebugLog.md](P2_GroundAction_DebugLog.md) を参照してください。
+「共通」→「地上行動ログ」→「状態・中止理由を表示」をONにし、Consoleで `S2P2 GroundTrace` を検索します。Idle・旋回・接近・踏みつけの区間進行、要求拒否・割り込み・AnimatorやNavMeshの失敗理由を時系列で確認できます。初期値はONです。Play Mode停止後は同じ欄の「直前のログを出力 (.txt)」で直近1回の実行分だけを保存できます（次回Playで保持分を置換、自動保存なし）。ログの読み方と調査手順は [P2_GroundAction_DebugLog.md](P2_GroundAction_DebugLog.md) を参照してください。
 
 ### 移動予測デバッグ（Play中）
 
