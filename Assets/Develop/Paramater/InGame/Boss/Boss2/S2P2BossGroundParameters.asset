@@ -16,39 +16,39 @@ MonoBehaviour:
   m_advanceTrigger: ActionAdvance
   m_segmentWatchdog: 30
   m_turnLeftStart:
-    m_startTrigger: Turn_L
-    m_stateIdentifier: 
+    m_startTrigger: Turning
+    m_stateIdentifier: Turn_I
     m_speed: 1
-    m_curve: {fileID: 0}
+    m_curve: {fileID: 11400000, guid: 6dda617b6d161d04695c5e48401d16a2, type: 2}
     m_translation: {x: 0, y: 0, z: 0}
-    m_euler: {x: 0, y: 0, z: 0}
+    m_euler: {x: 0, y: 10, z: 0}
     m_positionExcursionScale: {x: 1, y: 1, z: 1}
     m_rotationExcursionScale: {x: 1, y: 1, z: 1}
   m_turnLeftLoop:
     m_startTrigger: 
-    m_stateIdentifier: 
+    m_stateIdentifier: Turn_L
     m_speed: 1
-    m_curve: {fileID: 0}
+    m_curve: {fileID: 11400000, guid: 6dda617b6d161d04695c5e48401d16a2, type: 2}
     m_translation: {x: 0, y: 0, z: 0}
-    m_euler: {x: 0, y: 0, z: 0}
+    m_euler: {x: 0, y: 10, z: 0}
     m_positionExcursionScale: {x: 1, y: 1, z: 1}
     m_rotationExcursionScale: {x: 1, y: 1, z: 1}
   m_turnRightStart:
-    m_startTrigger: Turn_R
-    m_stateIdentifier: 
+    m_startTrigger: Turning
+    m_stateIdentifier: Turn_I
     m_speed: 1
-    m_curve: {fileID: 0}
+    m_curve: {fileID: 11400000, guid: 6dda617b6d161d04695c5e48401d16a2, type: 2}
     m_translation: {x: 0, y: 0, z: 0}
-    m_euler: {x: 0, y: 0, z: 0}
+    m_euler: {x: 0, y: 10, z: 0}
     m_positionExcursionScale: {x: 1, y: 1, z: 1}
     m_rotationExcursionScale: {x: 1, y: 1, z: 1}
   m_turnRightLoop:
     m_startTrigger: 
-    m_stateIdentifier: 
+    m_stateIdentifier: Turn_L
     m_speed: 1
-    m_curve: {fileID: 0}
+    m_curve: {fileID: 11400000, guid: 6dda617b6d161d04695c5e48401d16a2, type: 2}
     m_translation: {x: 0, y: 0, z: 0}
-    m_euler: {x: 0, y: 0, z: 0}
+    m_euler: {x: 0, y: 10, z: 0}
     m_positionExcursionScale: {x: 1, y: 1, z: 1}
     m_rotationExcursionScale: {x: 1, y: 1, z: 1}
   m_maxTurnLoops: 12
@@ -56,29 +56,29 @@ MonoBehaviour:
   m_approach0:
     m_start:
       m_startTrigger: StompMoving
-      m_stateIdentifier: StompMove
+      m_stateIdentifier: StompMove_I
       m_speed: 1
       m_curve: {fileID: 11400000, guid: 6dda617b6d161d04695c5e48401d16a2, type: 2}
-      m_translation: {x: 0, y: 0, z: 0}
-      m_euler: {x: 0, y: 0, z: 0}
+      m_translation: {x: 0, y: 0, z: 20}
+      m_euler: {x: 0, y: 10, z: 0}
       m_positionExcursionScale: {x: 1, y: 1, z: 1}
       m_rotationExcursionScale: {x: 1, y: 1, z: 1}
     m_loop:
       m_startTrigger: 
-      m_stateIdentifier: StompMove
+      m_stateIdentifier: StompMove_L
       m_speed: 1
       m_curve: {fileID: 11400000, guid: 6dda617b6d161d04695c5e48401d16a2, type: 2}
-      m_translation: {x: 0, y: 0, z: 0}
-      m_euler: {x: 0, y: 0, z: 0}
+      m_translation: {x: 0, y: 0, z: 20}
+      m_euler: {x: 0, y: 10, z: 0}
       m_positionExcursionScale: {x: 1, y: 1, z: 1}
       m_rotationExcursionScale: {x: 1, y: 1, z: 1}
     m_end:
       m_startTrigger: 
-      m_stateIdentifier: StompMove
+      m_stateIdentifier: StompMove_O
       m_speed: 1
       m_curve: {fileID: 11400000, guid: 6dda617b6d161d04695c5e48401d16a2, type: 2}
-      m_translation: {x: 0, y: 0, z: 0}
-      m_euler: {x: 0, y: 0, z: 0}
+      m_translation: {x: 0, y: 0, z: 20}
+      m_euler: {x: 0, y: 10, z: 0}
       m_positionExcursionScale: {x: 1, y: 1, z: 1}
       m_rotationExcursionScale: {x: 1, y: 1, z: 1}
     m_speedMultiplier: 1
@@ -87,7 +87,7 @@ MonoBehaviour:
       m_startTrigger: StompMoving
       m_stateIdentifier: StompMove
       m_speed: 1
-      m_curve: {fileID: 0}
+      m_curve: {fileID: 11400000, guid: 6dda617b6d161d04695c5e48401d16a2, type: 2}
       m_translation: {x: 0, y: 0, z: 0}
       m_euler: {x: 0, y: 0, z: 0}
       m_positionExcursionScale: {x: 1, y: 1, z: 1}
