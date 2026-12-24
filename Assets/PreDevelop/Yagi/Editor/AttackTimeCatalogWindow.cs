@@ -24,11 +24,13 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
 
     private AttackTimeCatalog m_catalog;
     private Vector2 m_scroll;
+    private string m_search = string.Empty;
     private readonly List<TargetRow> m_targets = new();
 
     private sealed class TargetRow
     {
         public string Label;
+        public bool IsBoss;
         public int Hp;
         public float Multiplier;
         public bool NormalAllowed;
@@ -49,6 +51,7 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
     /// <summary>設定を読み込み、一覧を更新します。</summary>
     private void OnEnable()
     {
+        minSize = new Vector2(700f, 400f);
         m_catalog = AssetDatabase.LoadAssetAtPath<AttackTimeCatalog>(CATALOG_PATH);
         if (m_catalog == null) m_catalog = CreateCatalog();
         Refresh();
@@ -61,13 +64,20 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
     private void OnGUI()
     {
         if (m_catalog == null) return;
-        EditorGUILayout.LabelField("破壊までに必要な攻撃の合計時間", EditorStyles.boldLabel);
-        EditorGUILayout.HelpBox("全弾命中と各状態の一定ヒットレートを仮定します。複数回攻撃してもダメージが蓄積する前提で、攻撃している時間だけを合計します。移動、攻撃のやり直し、チャージ待ちの時間は含めません。", MessageType.Info);
+        CharacterDebugLiveGui.DrawHeader("攻撃時間一覧",
+            "Playerの攻撃で対象を壊すまでに必要な攻撃時間", CharacterDebugLiveGui.ATTACK_COLOR);
+        EditorGUILayout.HelpBox("表示する秒数は、全弾命中・一定の攻撃レートで、必要な命中回数を攻撃し続けた場合の合計です。複数回の攻撃でもダメージは蓄積すると仮定します。移動・再攻撃の待ち・チャージ待ちの時間は含みません。", MessageType.Info);
+        EditorGUILayout.LabelField("青いリンクを押すと、計算に使ったPrefabや設定を選択できます。", EditorStyles.wordWrappedMiniLabel);
         using (new EditorGUILayout.HorizontalScope())
         {
-            if (GUILayout.Button("登録を編集", GUILayout.Width(110))) Selection.activeObject = m_catalog;
+            if (GUILayout.Button("対象Prefabを登録・編集", GUILayout.Width(175))) Selection.activeObject = m_catalog;
             if (GUILayout.Button("再計算", GUILayout.Width(90))) Refresh();
         }
+        m_search = EditorGUILayout.TextField("対象を探す", m_search);
+        int bossCount = m_targets.FindAll(row => row.IsBoss).Count;
+        CharacterDebugLiveGui.DrawStatus(
+            $"対象: Boss弱点部位 {bossCount}件 / InteractObject {m_targets.Count - bossCount}件",
+            true, false);
         m_scroll = EditorGUILayout.BeginScrollView(m_scroll);
         foreach (GameObject player in m_catalog.Players)
         {
@@ -81,7 +91,8 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
     private void DrawPlayer(GameObject player)
     {
         EditorGUILayout.Space(12);
-        DrawObjectLink("Player", player);
+        CharacterDebugLiveGui.DrawSection("攻撃するPlayer", CharacterDebugLiveGui.STATE_COLOR);
+        DrawObjectLink("Player Prefabを開く", player);
         PlayerAttackController controller = player.GetComponentInChildren<PlayerAttackController>(true);
         PlayerRootController rootController = player.GetComponentInChildren<PlayerRootController>(true);
         if (controller == null || rootController == null)
@@ -97,8 +108,9 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
             rootAsset.BoostChargingParameterAsset : GetReference(rootController, "m_boostChargingParameterAsset");
         PlayerAttackControllerParameterAsset controllerAssetTyped = controllerAsset as PlayerAttackControllerParameterAsset;
         PlayerBoostChargingParameterAsset boostAsset = boostAssetObject as PlayerBoostChargingParameterAsset;
-        DrawObjectLink("攻撃レート設定", controllerAsset);
-        DrawObjectLink("ブーストランク設定", boostAssetObject);
+        CharacterDebugLiveGui.DrawSection("計算に使う設定", CharacterDebugLiveGui.CHARGE_COLOR);
+        DrawObjectLink("攻撃レート設定を開く", controllerAsset);
+        DrawObjectLink("ブーストランク設定を開く", boostAssetObject);
         if (boostAsset == null)
         {
             EditorGUILayout.HelpBox("ブーストランク設定を取得できません。", MessageType.Warning);
@@ -119,36 +131,63 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
             EditorGUILayout.HelpBox("攻撃ダメージが0です。", MessageType.Warning);
             return;
         }
-        DrawObjectLink("攻撃Hitbox（ダメージ/回）", hitboxes[0]);
-        EditorGUILayout.LabelField($"基準ダメージ: {damage} / 回 （複数Hitboxは最大値で計算）");
+        DrawObjectLink("攻撃判定を開く", hitboxes[0]);
+        CharacterDebugLiveGui.DrawValue("基準ダメージ", $"{damage} / 回",
+            "複数の攻撃判定がある場合は、設定されたダメージの最大値で計算します。");
+        EditorGUILayout.LabelField("複数の攻撃判定がある場合、設定ダメージの最大値を使用します。", EditorStyles.wordWrappedMiniLabel);
 
-        DrawHeader();
+        DrawTargetGroup("Bossの弱点部位", true, CharacterDebugLiveGui.HEALTH_COLOR,
+            damage, boostAsset, controllerAssetTyped, controller);
+        DrawTargetGroup("InteractObject", false, CharacterDebugLiveGui.MOVE_COLOR,
+            damage, boostAsset, controllerAssetTyped, controller);
+    }
+
+    /// <summary>対象の種類ごとに破壊時間をまとめます。</summary>
+    private void DrawTargetGroup(string title, bool isBoss, Color color, int damage,
+        PlayerBoostChargingParameterAsset boostAsset, PlayerAttackControllerParameterAsset controllerAssetTyped,
+        PlayerAttackController controller)
+    {
+        int count = 0;
+        foreach (TargetRow row in m_targets)
+            if (row.IsBoss == isBoss && MatchesSearch(row.Label)) count++;
+        CharacterDebugLiveGui.DrawSection($"{title}（{count}件）", color);
+        if (count == 0)
+        {
+            EditorGUILayout.LabelField("表示する対象がありません。登録内容か検索語を確認してください。", EditorStyles.wordWrappedMiniLabel);
+            return;
+        }
         foreach (TargetRow row in m_targets)
         {
+            if (row.IsBoss != isBoss || !MatchesSearch(row.Label)) continue;
             EditorGUILayout.BeginVertical("box");
+            EditorGUILayout.LabelField(row.Label, EditorStyles.boldLabel);
             using (new EditorGUILayout.HorizontalScope())
             {
-                EditorGUILayout.LabelField(row.Label, EditorStyles.boldLabel);
                 DrawSmallLink("Prefab", row.Prefab);
                 DrawSmallLink("部位", row.Part);
                 DrawSmallLink("HP設定", row.Parameter);
                 if (row.HurtboxParameter != null) DrawSmallLink("倍率設定", row.HurtboxParameter);
             }
-            EditorGUILayout.LabelField($"必要ダメージ {row.Hp} / 被ダメージ倍率 {row.Multiplier:0.##}" +
-                (row.NormalAllowed ? "" : " / チャージ攻撃のみ"));
+            EditorGUILayout.LabelField($"必要ダメージ: {row.Hp}　被ダメージ倍率: ×{row.Multiplier:0.##}" +
+                (row.NormalAllowed ? "" : "　通常攻撃は対象外"), EditorStyles.wordWrappedLabel);
             if (!string.IsNullOrEmpty(row.Warning))
                 EditorGUILayout.HelpBox(row.Warning, MessageType.Warning);
             else
             {
+                EditorGUILayout.LabelField("必要な攻撃時間", EditorStyles.boldLabel);
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    DrawTime("通常", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.NONE), false);
-                    DrawTime("R1", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.RANK_1), true);
-                    DrawTime("R2", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.RANK_2), true);
-                    DrawTime("R3", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.RANK_3), true);
+                    DrawTime("通常", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.NONE), false,
+                        CharacterDebugLiveGui.STATE_COLOR);
+                    DrawTime("ブースト1", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.RANK_1), true,
+                        CharacterDebugLiveGui.CHARGE_COLOR);
+                    DrawTime("ブースト2", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.RANK_2), true,
+                        CharacterDebugLiveGui.CHARGE_COLOR);
+                    DrawTime("ブースト3", row, damage, boostAsset.GetHitsPerSecond(PlayerBoostRank.RANK_3), true,
+                        CharacterDebugLiveGui.CHARGE_COLOR);
                     DrawTime("空中", row, damage,
                         controllerAssetTyped != null ? controllerAssetTyped.BaseHitsPerSecond : controller.BaseHitsPerSecond,
-                        false);
+                        false, CharacterDebugLiveGui.MOVE_COLOR);
                 }
             }
             EditorGUILayout.EndVertical();
@@ -156,13 +195,26 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
     }
 
     /// <summary>状態別の秒数を表示します。</summary>
-    private static void DrawTime(string state, TargetRow row, int damage, float hitsPerSecond, bool charged)
+    private static void DrawTime(string state, TargetRow row, int damage, float hitsPerSecond,
+        bool charged, Color color)
     {
         float seconds = CalculateSeconds(row.Hp, Mathf.RoundToInt(damage * row.Multiplier), hitsPerSecond);
         string result = !charged && !row.NormalAllowed ? "対象外" :
             float.IsNaN(seconds) ? "設定不足" : seconds.ToString("0.00") + "秒";
-        GUILayout.Label($"{state}: {result}", GUILayout.MinWidth(100));
+        using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox, GUILayout.MinWidth(88f)))
+        {
+            Color previousColor = GUI.color;
+            GUI.color = color;
+            EditorGUILayout.LabelField(state, EditorStyles.boldLabel);
+            GUI.color = previousColor;
+            EditorGUILayout.LabelField(result, EditorStyles.boldLabel);
+        }
     }
+
+    /// <summary>検索語に合う対象だけを表示します。</summary>
+    /// <returns>検索語が空、または名前が一致すればtrue。それ以外はfalse。</returns>
+    private bool MatchesSearch(string label) => string.IsNullOrWhiteSpace(m_search) ||
+        label.IndexOf(m_search, System.StringComparison.OrdinalIgnoreCase) >= 0;
 
     /// <summary>必要な命中回数を一定ヒットレートで割り、攻撃時間を求めます。</summary>
     /// <returns>攻撃時間。設定が不正な場合はNaN。</returns>
@@ -197,6 +249,7 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
                 m_targets.Add(new TargetRow
                 {
                     Label = prefab.name + " / " + part.name,
+                    IsBoss = true,
                     Hp = hp,
                     Multiplier = multiplier,
                     NormalAllowed = true,
@@ -269,10 +322,6 @@ public sealed class AttackTimeCatalogWindow : EditorWindow
         if (target != null && GUILayout.Button(label, EditorStyles.linkLabel, GUILayout.Width(62)))
             Selection.activeObject = target;
     }
-
-    /// <summary>状態列の説明を表示します。</summary>
-    private static void DrawHeader() =>
-        EditorGUILayout.HelpBox("通常/R1/R2/R3 は地上攻撃、空中は空中攻撃。各セルは必要な累積命中時間です。", MessageType.None);
 
     /// <summary>初期Prefabを登録した設定アセットを作ります。</summary>
     private static AttackTimeCatalog CreateCatalog()

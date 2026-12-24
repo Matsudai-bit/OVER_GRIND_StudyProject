@@ -192,7 +192,7 @@ public sealed class PlayerKickbackController : MonoBehaviour
     /// <param name="rail">復帰先のレール。</param>
     /// <returns>true：着地可能。false：レールが無効。</returns>
     public bool CanLandOnRail(SplineRailInfo rail) =>
-        rail != null && rail.isActiveAndEnabled && rail.Container != null &&
+        rail != null && rail.isActiveAndEnabled && rail.IsBoardable && rail.Container != null &&
         rail.Container.Splines.Count > 0 && rail.Container.Splines[0].Count >= 2 &&
         rail.Container.CalculateLength() > Mathf.Epsilon;
 }

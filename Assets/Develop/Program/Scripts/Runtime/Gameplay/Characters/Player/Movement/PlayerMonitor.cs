@@ -100,6 +100,15 @@ public sealed class PlayerMonitor : MonoBehaviour
         m_isInitialized &&
         m_groundContactColliderIds.Count > 0;
 
+    /// <summary>Groundレイヤーの地面に実際に接触しているか確認します。</summary>
+    /// <returns>true：Groundレイヤーに接地中。false：空中または別レイヤーに接触中。</returns>
+    public bool HasGroundLayerContact =>
+        m_isInitialized &&
+        m_isGrounded &&
+        m_groundCollider != null &&
+        m_groundCollider.gameObject.layer == LayerMask.NameToLayer("Ground") &&
+        m_groundContactColliderIds.Contains(m_groundCollider.GetInstanceID());
+
     /// <summary>
     /// 有効な接地面が存在するかを取得します。
     /// </summary>

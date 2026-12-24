@@ -15,6 +15,27 @@ public class SplineRailInfo : MonoBehaviour
     [Header("Rail Settings")]
     [SerializeField] private float railSpeedMultiplier = 1.0f; // レール固有の速度倍率
     [SerializeField] private bool forcedEscape = true;         // 加速パネル付きレールか
+    [SerializeField] private BossBreakablePart m_weakPoint;
+
+    /// <summary>対応する弱点が破壊されていない場合に搭乗を許可します。</summary>
+    public bool IsBoardable =>
+        m_weakPoint == null ||
+        (!m_weakPoint.IsBroken &&
+         (m_weakPointHealth == null || !m_weakPointHealth.IsDead));
+
+    private Health m_weakPointHealth;
+
+    /// <summary>別Prefabにあるレールと、対応する弱点を接続します。</summary>
+    /// <param name="weakPoint">このレールから攻撃する弱点。</param>
+    public void SetWeakPoint(BossBreakablePart weakPoint)
+    {
+        m_weakPoint = weakPoint;
+        m_weakPointHealth = weakPoint != null ? weakPoint.GetComponent<Health>() : null;
+    }
+
+
+    /// <summary>このレールに対応する弱点を取得します。</summary>
+    public BossBreakablePart WeakPoint => m_weakPoint;
 
 
     [SerializeField, Header("Direction Settings")]
@@ -48,5 +69,6 @@ public class SplineRailInfo : MonoBehaviour
     private void Awake()
     {
         Container = GetComponent<SplineContainer>();
+        m_weakPointHealth = m_weakPoint != null ? m_weakPoint.GetComponent<Health>() : null;
     }
 }

@@ -116,6 +116,7 @@ public sealed class PlayerSettingUsageCheckerWindow : EditorWindow
     /// <summary>初回表示時に標準のPlayer Prefabを読み込みます。</summary>
     private void OnEnable()
     {
+        minSize = new Vector2(690f, 400f);
         m_prefab = AssetDatabase.LoadAssetAtPath<GameObject>(DEFAULT_PREFAB_PATH);
         Refresh();
     }
@@ -132,8 +133,8 @@ public sealed class PlayerSettingUsageCheckerWindow : EditorWindow
     /// <summary>Prefab、警告、設定一覧を描画します。</summary>
     private void OnGUI()
     {
-        EditorGUILayout.LabelField("Player設定の使用先チェッカー", EditorStyles.boldLabel);
-        EditorGUILayout.LabelField("左で設定元を選び、右の「すべての保存数値」で日本語の項目名と値を確認します。", EditorStyles.wordWrappedMiniLabel);
+        CharacterDebugLiveGui.DrawHeader("Player 設定の使用先",
+            "左で設定を選択 → 右で使用先と保存数値を確認", CharacterDebugLiveGui.STATE_COLOR);
 
         using (new EditorGUILayout.HorizontalScope())
         {
@@ -152,8 +153,12 @@ public sealed class PlayerSettingUsageCheckerWindow : EditorWindow
             return;
         }
 
-        m_filter = EditorGUILayout.TextField("名前で探す", m_filter);
-        m_showWarnings = EditorGUILayout.Foldout(m_showWarnings, $"要確認の参照・Script ({m_warnings.Count})", true);
+        CharacterDebugLiveGui.DrawStatus(
+            m_warnings.Count == 0 ? $"確認できる設定: {m_assetUsages.Count}件 / コンポーネント: {m_components.Count}件 / 要確認: 0件"
+                : $"確認できる設定: {m_assetUsages.Count}件 / コンポーネント: {m_components.Count}件 / 要確認: {m_warnings.Count}件",
+            m_warnings.Count == 0, m_warnings.Count > 0);
+        m_showWarnings = CharacterDebugLiveGui.DrawFoldoutSection(m_showWarnings,
+            $"要確認の項目（{m_warnings.Count}件）", CharacterDebugLiveGui.ATTACK_COLOR);
         if (m_showWarnings)
             foreach (string warning in m_warnings)
                 EditorGUILayout.HelpBox(warning, MessageType.Warning);
@@ -162,12 +167,15 @@ public sealed class PlayerSettingUsageCheckerWindow : EditorWindow
         {
             using (new EditorGUILayout.VerticalScope(GUILayout.Width(Mathf.Min(300f, position.width * 0.38f))))
             {
+                EditorGUILayout.LabelField("① 設定元を選ぶ", EditorStyles.boldLabel);
+                m_filter = EditorGUILayout.TextField("名前で探す", m_filter);
                 m_listScroll = EditorGUILayout.BeginScrollView(m_listScroll);
                 DrawSourceList();
                 EditorGUILayout.EndScrollView();
             }
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
+                EditorGUILayout.LabelField("② 設定値と使用先を確認する", EditorStyles.boldLabel);
                 m_detailScroll = EditorGUILayout.BeginScrollView(m_detailScroll);
                 DrawSelectedDetail();
                 EditorGUILayout.EndScrollView();
@@ -333,7 +341,8 @@ public sealed class PlayerSettingUsageCheckerWindow : EditorWindow
     /// <summary>設定アセットとPrefab内コンポーネントを選択しやすい一覧で描画します。</summary>
     private void DrawSourceList()
     {
-        EditorGUILayout.LabelField($"設定アセット ({m_assetUsages.Count})", EditorStyles.boldLabel);
+        CharacterDebugLiveGui.DrawSection($"設定データ（{m_assetUsages.Count}件）", CharacterDebugLiveGui.CHARGE_COLOR);
+        EditorGUILayout.LabelField("Playerから参照されている設定ファイル", EditorStyles.wordWrappedMiniLabel);
         List<ScriptableObject> assets = new List<ScriptableObject>(m_assetUsages.Keys);
         assets.Sort((left, right) => string.Compare(GetAssetLabel(left), GetAssetLabel(right), StringComparison.OrdinalIgnoreCase));
         foreach (ScriptableObject asset in assets)
@@ -341,11 +350,11 @@ public sealed class PlayerSettingUsageCheckerWindow : EditorWindow
             string label = GetAssetLabel(asset);
             if (!ContainsFilter(label) && !ContainsFilter(asset.name) && !ContainsFilter(asset.GetType().Name)) continue;
             DrawSourceButton(asset, label);
-            EditorGUILayout.LabelField(asset.name, EditorStyles.miniLabel);
+            EditorGUILayout.LabelField(asset.name, EditorStyles.wordWrappedMiniLabel);
         }
 
-        EditorGUILayout.Space(10);
-        EditorGUILayout.LabelField($"Prefab内のScript ({m_components.Count})", EditorStyles.boldLabel);
+        CharacterDebugLiveGui.DrawSection($"Prefab内の動作部品（{m_components.Count}件）", CharacterDebugLiveGui.MOVE_COLOR);
+        EditorGUILayout.LabelField("Player Prefabに付いているコンポーネント", EditorStyles.wordWrappedMiniLabel);
         foreach (ComponentEntry entry in m_components)
         {
             string scriptName = entry.Component.GetType().Name;
@@ -354,7 +363,7 @@ public sealed class PlayerSettingUsageCheckerWindow : EditorWindow
                 : scriptName;
             if (!ContainsFilter(label) && !ContainsFilter(entry.HierarchyPath)) continue;
             DrawSourceButton(entry.Component, label);
-            EditorGUILayout.LabelField(entry.HierarchyPath, EditorStyles.miniLabel);
+            EditorGUILayout.LabelField(entry.HierarchyPath, EditorStyles.wordWrappedMiniLabel);
         }
     }
 
@@ -387,8 +396,10 @@ public sealed class PlayerSettingUsageCheckerWindow : EditorWindow
         }
 
         bool isAsset = m_selected is ScriptableObject;
-        EditorGUILayout.LabelField(m_selected.name, EditorStyles.boldLabel);
-        EditorGUILayout.LabelField(isAsset ? "ScriptableObjectの設定値" : "Prefabに保存された設定値", EditorStyles.miniLabel);
+        CharacterDebugLiveGui.DrawSection(
+            isAsset ? GetAssetLabel((ScriptableObject)m_selected) : "Prefab内の動作部品",
+            isAsset ? CharacterDebugLiveGui.CHARGE_COLOR : CharacterDebugLiveGui.MOVE_COLOR);
+        EditorGUILayout.LabelField(m_selected.name, EditorStyles.wordWrappedMiniLabel);
         using (new EditorGUILayout.HorizontalScope())
         {
             if (GUILayout.Button("Inspectorで開く", GUILayout.Width(120))) SelectObject(m_selected);
@@ -399,7 +410,7 @@ public sealed class PlayerSettingUsageCheckerWindow : EditorWindow
         if (m_selected is ScriptableObject asset && m_assetUsages.TryGetValue(asset, out List<string> usages))
         {
             EditorGUILayout.Space(8);
-            EditorGUILayout.LabelField($"この設定の使用先 ({usages.Count})", EditorStyles.boldLabel);
+            CharacterDebugLiveGui.DrawSection($"この設定の使用先（{usages.Count}件）", CharacterDebugLiveGui.STATE_COLOR);
             foreach (string usage in usages)
                 EditorGUILayout.LabelField("・" + usage, EditorStyles.wordWrappedMiniLabel);
         }
@@ -408,17 +419,18 @@ public sealed class PlayerSettingUsageCheckerWindow : EditorWindow
             ComponentEntry entry = m_components.Find(item => item.Component == behaviour);
             if (entry != null)
             {
+                CharacterDebugLiveGui.DrawSection("Prefabでの配置と参照", CharacterDebugLiveGui.STATE_COLOR);
                 EditorGUILayout.LabelField("配置場所: " + entry.HierarchyPath, EditorStyles.wordWrappedMiniLabel);
-                EditorGUILayout.LabelField($"直接保存された数値: {entry.Numbers.Count} / 設定アセット参照: {entry.References.Count}", EditorStyles.miniLabel);
+                EditorGUILayout.LabelField($"直接保存された数値: {entry.Numbers.Count}件 / 設定データ参照: {entry.References.Count}件", EditorStyles.wordWrappedMiniLabel);
             }
         }
 
-        EditorGUILayout.Space(10);
-        m_showAllNumbers = EditorGUILayout.Foldout(m_showAllNumbers, "すべての保存数値（日本語）", true);
+        m_showAllNumbers = CharacterDebugLiveGui.DrawFoldoutSection(m_showAllNumbers,
+            "すべての保存数値（日本語）", CharacterDebugLiveGui.HEALTH_COLOR);
         if (m_showAllNumbers) DrawAllNumbers(m_selected);
 
-        EditorGUILayout.Space(8);
-        m_showOriginalInspector = EditorGUILayout.Foldout(m_showOriginalInspector, "元のInspectorで編集", true);
+        m_showOriginalInspector = CharacterDebugLiveGui.DrawFoldoutSection(m_showOriginalInspector,
+            "元のInspectorで編集", CharacterDebugLiveGui.SOURCE_COLOR);
         if (m_showOriginalInspector)
         {
             Editor.CreateCachedEditor(m_selected, null, ref m_selectedEditor);
@@ -441,11 +453,8 @@ public sealed class PlayerSettingUsageCheckerWindow : EditorWindow
             string value = iterator.propertyType == SerializedPropertyType.Integer
                 ? iterator.longValue.ToString()
                 : iterator.type == "double" ? iterator.doubleValue.ToString("G15") : iterator.floatValue.ToString("G7");
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                EditorGUILayout.LabelField(new GUIContent(PlayerSettingJapaneseLabels.GetLabel(iterator), iterator.propertyPath));
-                EditorGUILayout.LabelField(value, GUILayout.Width(100));
-            }
+            CharacterDebugLiveGui.DrawValue(PlayerSettingJapaneseLabels.GetLabel(iterator),
+                value, iterator.propertyPath);
         }
         if (!hasNumber) EditorGUILayout.LabelField("保存された数値はありません。", EditorStyles.miniLabel);
     }
