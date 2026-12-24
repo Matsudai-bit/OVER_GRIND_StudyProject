@@ -1,0 +1,80 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5ba3dd19eb68a4d4281394b8de31908c, type: 3}
+  m_Name: PlayerBoostChargingParameterAsset
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerBoostChargingParameterAsset
+  m_rankSettings:
+  - m_requiredCharge: 100
+    m_initialBoostMaxSpeed: 25
+    m_stableBoostMaxSpeed: 20
+    m_hitsPerSecond: 40
+    m_effectCount: 1
+    m_uiColor: {r: 1, g: 1, b: 1, a: 1}
+    m_uiSprite: {fileID: 0}
+    m_effectPrefab: {fileID: 0}
+  - m_requiredCharge: 100
+    m_initialBoostMaxSpeed: 25
+    m_stableBoostMaxSpeed: 20
+    m_hitsPerSecond: 50
+    m_effectCount: 1
+    m_uiColor: {r: 1, g: 0.97351444, b: 0, a: 1}
+    m_uiSprite: {fileID: 0}
+    m_effectPrefab: {fileID: 0}
+  - m_requiredCharge: 90
+    m_initialBoostMaxSpeed: 30
+    m_stableBoostMaxSpeed: 30
+    m_hitsPerSecond: 60
+    m_effectCount: 1
+    m_uiColor: {r: 1, g: 0.52949154, b: 0, a: 1}
+    m_uiSprite: {fileID: 0}
+    m_effectPrefab: {fileID: 0}
+  - m_requiredCharge: 80
+    m_initialBoostMaxSpeed: 45
+    m_stableBoostMaxSpeed: 45
+    m_hitsPerSecond: 65
+    m_effectCount: 1
+    m_uiColor: {r: 1, g: 0.28782457, b: 0, a: 1}
+    m_uiSprite: {fileID: 0}
+    m_effectPrefab: {fileID: 0}
+  m_movingChargeAmountPerSecond: 54
+  m_stationaryChargeAmountPerSecond: 67.5
+  m_minBoostChargeRate: 0.1
+  m_chargeMoveSpeedRate: 0.75
+  m_minMovingChargeStartSpeed: 5
+  m_freeSteeringAngle: 1
+  m_driftOutwardDuration: 0.8
+  m_driftOutwardTurnRate: 1
+  m_driftTurnSpeedAtChargeStart: 45
+  m_driftTurnSpeedAtFullCharge: 60
+  m_driftForwardTurnRate: 0.8
+  m_driftNeutralTurnRate: 0.196
+  m_driftCounterTurnRate: 0.1
+  m_targetDriftForwardTurnRate: 0.85
+  m_targetDriftNeutralTurnRate: 0.3
+  m_targetDriftCounterTurnRate: 0.1
+  m_targetOrbitRadius: 20
+  m_targetOrbitMaxInwardAngle: 45
+  m_targetOrbitNeutralInwardRate: 0.5
+  m_counterInputMovementAngle: 89
+  m_driftSteeringResponseTime: 0.5
+  m_facingRotationSpeed: 120
+  m_steeringDeadZone: 0
+  m_forwardStickGraceAngle: 0
+  m_stationaryChargeRotationSpeed: 90
+  m_movingChargeSidewaysLookAngle: 0
+  m_counterSteeringLookRate: 0.65
+  m_movingChargeCameraLookAngle: 10
+  m_movingChargeCameraLookDuration: 0.5
+  m_cameraDriftLookTurnSpeed: 180
+  m_cameraDriftLookBlendRate: 0.823
+  m_noMoveInputGraceTime: 0.15
+  m_speedLogInterval: 0.25

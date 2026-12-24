@@ -68,6 +68,7 @@ public class SplineGrindController : MonoBehaviour
     {
         FinishCollisionExit();
         collisionExitRail = null;
+        m_attackExitRail = null;
         m_motor?.RestoreRailCollisions();
     }
 
@@ -81,8 +82,16 @@ public class SplineGrindController : MonoBehaviour
         collisionExitRail = rail;
     }
 
+    /// <summary>膝の弱点への空中攻撃後、接地するまで全レールへの搭乗を禁止します。</summary>
+    public void BlockBoardingUntilGrounded()
+    {
+        m_blockBoardingUntilGrounded = true;
+    }
+
     private Rigidbody m_rb;
     private PlayerMotor m_motor;
+    private PlayerElectricDamageController m_electricDamageController;
+    private PlayerAttackController m_attackController;
 
     [SerializeField, Min(0f), Tooltip("レールからプレイヤー原点までの高さ（m）。")]
     private float rideHeight = 2.4f;
@@ -118,8 +127,14 @@ public class SplineGrindController : MonoBehaviour
     /// <summary>レールからプレイヤー原点までの高さを取得します。</summary>
     public float RideHeight => Mathf.Max(0f, rideHeight);
     private PlayerMonitor m_monitor;
+    private PlayerInputReader m_inputReader;
     private SplineRailInfo currentRail;
     private SplineRailInfo collisionExitRail;
+    private SplineRailInfo m_attackExitRail;
+    private bool m_blockBoardingUntilGrounded;
+
+    /// <summary>接地までの搭乗禁止状態を取得します。</summary>
+    public bool IsBoardingBlockedUntilGrounded => m_blockBoardingUntilGrounded;
     private int railLayer;
 
     /// <summary>
@@ -128,8 +143,10 @@ public class SplineGrindController : MonoBehaviour
     public bool CanStartGrind(SplineRailInfo rail)
     {
         if (!CanUseRail(rail) ||
+            m_blockBoardingUntilGrounded ||
             IsCollisionExiting ||
-            rail == collisionExitRail)
+            rail == collisionExitRail ||
+            (rail == m_attackExitRail && m_inputReader != null && m_inputReader.IsAttackHeld))
         {
             return false;
         }
@@ -155,6 +172,7 @@ public class SplineGrindController : MonoBehaviour
         return isActiveAndEnabled &&
                rail != null &&
                rail.isActiveAndEnabled &&
+               rail.IsBoardable &&
                rail.Container != null &&
                rail.Container.Splines.Count > 0 &&
                rail.Container.Splines[0].Count >= 2;
@@ -169,6 +187,36 @@ public class SplineGrindController : MonoBehaviour
     [DebugParameterField]
     private int directionFactor = 1;   // 1 = 順方向, -1 = 逆方向
 
+    /// <summary>全攻撃状態で共通の命中通知を購読します。</summary>
+    private void OnEnable()
+    {
+        m_attackController = GetComponent<PlayerAttackController>();
+        if (m_attackController != null)
+            m_attackController.ContinuousAttackHit += HandleWeakPointHit;
+    }
+
+    /// <summary>膝レールに対応する弱点への命中後、地面に着地するまで搭乗を禁止します。</summary>
+    /// <param name="target">命中したダメージ対象。</param>
+    private void HandleWeakPointHit(IDamageable target)
+    {
+        // 命中通知は通常Hurtbox経由なので、実際のダメージ受領先を比較します。
+        int receiverId;
+        if (target is Hurtbox hurtbox)
+            receiverId = hurtbox.GetDamageReceiverInstanceId();
+        else if (target is BossBreakablePart weakPoint)
+            receiverId = weakPoint.GetInstanceID();
+        else
+            return;
+
+        foreach (SplineRailInfo rail in SplineRailInfo.ActiveRails)
+        {
+            if (rail == null || rail.WeakPoint == null ||
+                rail.WeakPoint.GetInstanceID() != receiverId) continue;
+            BlockBoardingUntilGrounded();
+            return;
+        }
+    }
+
     /// <summary>
     /// 移動とレール接触確認に使用するコンポーネントを取得します。
     /// </summary>
@@ -178,7 +226,9 @@ public class SplineGrindController : MonoBehaviour
 
         m_rb = GetComponent<Rigidbody>();
         m_motor = GetComponent<PlayerMotor>();
+        m_electricDamageController = GetComponent<PlayerElectricDamageController>();
         m_monitor = GetComponent<PlayerMonitor>();
+        m_inputReader = GetComponent<PlayerInputReader>();
         railLayer = LayerMask.NameToLayer("Rail");
     }
 
@@ -187,6 +237,17 @@ public class SplineGrindController : MonoBehaviour
     /// </summary>
     void Update()
     {
+        if (m_blockBoardingUntilGrounded && m_monitor != null && m_monitor.HasGroundLayerContact)
+        {
+            m_blockBoardingUntilGrounded = false;
+        }
+
+        // Re-enable the departed rail after the attack input is released.
+        if (m_attackExitRail != null && (m_inputReader == null || !m_inputReader.IsAttackHeld))
+        {
+            m_attackExitRail = null;
+        }
+
         // Re-arm boarding only after leaving the rail that caused the collision exit.
         if (collisionExitRail != null && m_monitor != null &&
             (!m_monitor.IsRailed || m_monitor.HitRailInfo != collisionExitRail))
@@ -256,6 +317,7 @@ public class SplineGrindController : MonoBehaviour
         float speed)
     {
         if (!CanUseRail(rail) ||
+            m_blockBoardingUntilGrounded ||
             m_motor == null ||
             !m_motor.IsInitialized)
         {
@@ -305,6 +367,8 @@ public class SplineGrindController : MonoBehaviour
     /// <summary>コンポーネント無効化時に物理設定を復元します。</summary>
     private void OnDisable()
     {
+        if (m_attackController != null)
+            m_attackController.ContinuousAttackHit -= HandleWeakPointHit;
         StopGrind();
     }
 
@@ -313,7 +377,7 @@ public class SplineGrindController : MonoBehaviour
     public void UpdateGrind(float deltaTime)
     {
         if (!IsGrinding) return;
-        if (currentRail == null || !currentRail.isActiveAndEnabled || currentRail.Container == null ||
+        if (currentRail == null || !currentRail.isActiveAndEnabled || !currentRail.IsBoardable || currentRail.Container == null ||
             currentRail.Container.Splines.Count == 0 || currentRail.Container.Splines[0].Count < 2)
         {
             ExitGrind(false);
@@ -329,8 +393,10 @@ public class SplineGrindController : MonoBehaviour
                 ExitGrind(false);
                 return;
             }
+            float travelSpeed = m_electricDamageController != null
+                ? m_electricDamageController.GetMaximumSpeed(currentSpeed) : currentSpeed;
             Vector3 nextPosition = spline.GetPointAtLinearDistance(
-                currentT, currentSpeed * directionFactor * deltaTime, out float nextT);
+                currentT, travelSpeed * directionFactor * deltaTime, out float nextT);
             if ((directionFactor > 0 && nextT >= 1f) || (directionFactor < 0 && nextT <= 0f))
             {
                 ExitGrind(true);
@@ -476,6 +542,9 @@ public class SplineGrindController : MonoBehaviour
         SplineRailInfo exitingRail =
             currentRail;
 
+        // Keep an air attack from snapping back onto the rail it just left.
+        m_attackExitRail = exitingRail;
+
         Vector3 exitVelocity =
             m_motor != null
                 ? m_motor.RailVelocity
@@ -526,6 +595,11 @@ public class SplineGrindController : MonoBehaviour
         {
             collisionExitRail =
                 exitingRail;
+
+            // 膝レールの端から飛び出した後、落下中に端へ吸着するループを防ぎます。
+            // レールから離れただけでは解除せず、Groundへの実接触を待ちます。
+            if (exitingRail != null && exitingRail.WeakPoint != null)
+                BlockBoardingUntilGrounded();
         }
 
         DidReachRailEnd = isEndOfRail;
