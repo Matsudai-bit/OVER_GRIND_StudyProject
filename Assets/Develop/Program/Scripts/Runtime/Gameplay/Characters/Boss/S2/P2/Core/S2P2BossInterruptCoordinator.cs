@@ -28,6 +28,8 @@ public sealed class S2P2BossInterruptCoordinator : MonoBehaviour
     private bool m_completionSent;
     // 外部のゲームプレイ停止により最終リアクションが中断された場合の再試行ID
     private S2P2WeakCableId m_lastCableId;
+    // 実行保留中の同一ログを毎フレーム出さないための記録。
+    private bool m_traceUnavailable;
 
     /// <summary>最後の弱点切断後、通常行動を停止しているか。</summary>
     public bool IsCompletionPending => m_finalRequested;
@@ -38,8 +40,10 @@ public sealed class S2P2BossInterruptCoordinator : MonoBehaviour
         m_owner.PhaseController != null && m_owner.PhaseController.CurrentPhase == BossPhaseID.PHASE_2 &&
         !m_owner.PhaseController.IsTransitioning && m_owner.StateMachine != null;
 
+    /// <summary>ボス本体と弱点Objectiveへの参照を解決します。</summary>
     private void Awake()
     {
+        // 必要な参照と処理条件を確認します。
         if (m_owner == null) m_owner = GetComponentInParent<BossController>();
         if (m_objective == null) m_objective = GetComponent<S2P2BossWeakCableObjective>();
     }
@@ -53,10 +57,33 @@ public sealed class S2P2BossInterruptCoordinator : MonoBehaviour
         where TState : StateBase<BossController>
     {
         ticket = null;
+
+        // 必要な参照と処理条件を確認します。
         if (!IsAvailable || m_finalRequested || m_pending != null ||
             (m_active != null && !m_active.IsFinished))
+        {
+            S2P2GroundActionLog.Warn(m_owner, "Coordinator",
+                $"通常要求拒否: {typeof(TState).Name}, Available={IsAvailable}, Final={m_finalRequested}, " +
+                $"Pending={m_pending?.StateName ?? "-"}, Active={m_active?.StateName ?? "-"} / {m_active?.Status}. " +
+                GetAvailabilityDetail());
             return false;
+        }
+
         return TryQueue<TState>(S2P2BossRequestPriority.NORMAL, false, out ticket, args);
+    }
+
+    /// <summary>通常要求が実行できない場合の参照と制御状態を取得します。</summary>
+    /// <returns>現在の制御・フェーズ・Objectiveの状態。</returns>
+    private string GetAvailabilityDetail()
+    {
+        // Unityの破棄済み参照も未取得として扱います。
+        if (m_owner == null) return $"CoordinatorEnabled={isActiveAndEnabled}, Boss未取得";
+        var phase = m_owner.PhaseController;
+        return $"CoordinatorEnabled={isActiveAndEnabled}, BossEnabled={m_owner.isActiveAndEnabled}, " +
+            $"Suspended={m_owner.IsStateExecutionSuspended}, ControlEnabled={m_gameplayControl != null && m_gameplayControl.IsControlEnabled}, " +
+            $"ControlAssigned={m_gameplayControl != null}, ObjectiveMonitoring={m_objective != null && m_objective.IsMonitoring}, " +
+            $"Phase={(phase != null ? phase.CurrentPhase.ToString() : "未取得")}, " +
+            $"PhaseTransitioning={phase != null && phase.IsTransitioning}, StateMachine={m_owner.StateMachine != null}";
     }
 
     /// <summary>細ワイヤー全切断時のダウンを要求します。</summary>
@@ -88,6 +115,7 @@ public sealed class S2P2BossInterruptCoordinator : MonoBehaviour
             m_lastCableId = id;
             if (IsDownExecuting())
             {
+                TraceCancellation(m_pending, "Down中の4本目弱点破壊");
                 m_pending?.Cancel();
                 m_pending = null;
                 m_completeInDown = true;
@@ -111,10 +139,15 @@ public sealed class S2P2BossInterruptCoordinator : MonoBehaviour
     public bool TryCancelForForcedIdle()
     {
         if (m_finalRequested || m_completionSent) return false;
+
+        TraceCancellation(m_pending, "外部の強制Idle");
+        TraceCancellation(m_active, "外部の強制Idle");
         m_pending?.Cancel();
         m_active?.Cancel();
         m_pending = null;
         m_active = null;
+
+        // 処理結果を呼び出し元へ返します。
         return true;
     }
 
@@ -125,31 +158,48 @@ public sealed class S2P2BossInterruptCoordinator : MonoBehaviour
         if (ticket != null && ReferenceEquals(ticket, m_pending) &&
             ticket.Priority == S2P2BossRequestPriority.NORMAL)
         {
+            TraceCancellation(ticket, "Graph停止により未実行予約を破棄");
             ticket.Cancel();
             m_pending = null;
         }
     }
 
     /// <summary>優先度と同優先度の置換可否に従って要求をキューへ登録します。</summary>
+    /// <param name="priority">State変更要求の優先度。</param>
+    /// <param name="replaceEqual">同じ優先度の要求を置き換えることを許可するか。</param>
+    /// <param name="ticket">受付に成功したState変更要求の追跡チケット。</param>
+    /// <param name="args">State生成時に渡すコンストラクタ引数。</param>
+    /// <returns>true：状態変更要求を予約しました。false：条件により受け付けませんでした。</returns>
     private bool TryQueue<TState>(S2P2BossRequestPriority priority, bool replaceEqual,
         out S2P2BossStateTicket ticket, params object[] args)
         where TState : StateBase<BossController>
     {
         ticket = null;
+
+        // 必要な参照と処理条件を確認します。
         if (m_pending != null &&
             !S2P2BossRequestPolicy.CanReplace(m_pending.Priority, priority, replaceEqual))
+        {
+            S2P2GroundActionLog.Warn(m_owner, "Coordinator",
+                $"要求拒否: {typeof(TState).Name} / {priority}, 先行予約={m_pending.StateName} / {m_pending.Priority}");
             return false;
+        }
 
+        TraceCancellation(m_pending, $"新規優先要求 {typeof(TState).Name} / {priority}");
         m_pending?.Cancel();
+
         // 呼び出し側による引数配列の書き換えから予約を保護します。
         object[] requestArgs = args == null ? System.Array.Empty<object>() : (object[])args.Clone();
         ticket = new S2P2BossStateTicket(typeof(TState), priority,
             () => m_owner.StateMachine.ChangeState<TState>(requestArgs));
         m_pending = ticket;
+
+        // 処理結果を呼び出し元へ返します。
         return true;
     }
 
     /// <summary>現在のStateが実行中のDown（立ち上がり含む）であるか判定します。</summary>
+    /// <returns>true：ダウンStateを実行中です。false：実行していません。</returns>
     private bool IsDownExecuting()
     {
         return m_owner != null && m_owner.StateMachine != null && m_active != null &&
@@ -160,7 +210,24 @@ public sealed class S2P2BossInterruptCoordinator : MonoBehaviour
     /// <summary>BossControllerのStateMachine更新前に、最優先の要求を一件だけ渡します。</summary>
     private void Update()
     {
-        if (!IsAvailable || m_completionSent) return;
+        if (!IsAvailable || m_completionSent)
+        {
+            // 予約や実行が残っている場合のみ、保留になったタイミングを通知します。
+            if (!m_traceUnavailable && (m_pending != null || (m_active != null && !m_active.IsFinished)))
+            {
+                S2P2GroundActionLog.Warn(m_owner, "Coordinator", $"実行保留: CompletionSent={m_completionSent}, {GetAvailabilityDetail()}");
+                m_traceUnavailable = true;
+            }
+
+            return;
+        }
+
+        // 再開時の通知も一度だけ行います。
+        if (m_traceUnavailable)
+        {
+            S2P2GroundActionLog.Info(m_owner, "Coordinator", "実行保留解除: 状態要求の監視を再開");
+            m_traceUnavailable = false;
+        }
 
         if (m_completeInDown)
         {
@@ -169,6 +236,7 @@ public sealed class S2P2BossInterruptCoordinator : MonoBehaviour
             if (state is IS2P2BossPhaseCompletionHold hold)
             {
                 hold.HoldForPhaseCompletion();
+                TraceCancellation(m_active, "Down姿勢維持によるPhase2完了");
                 m_active?.Cancel();
                 m_owner.SetStateExecutionStatus(StateExecutionStatus.SUCCEEDED);
                 m_completeInDown = false;
@@ -182,20 +250,38 @@ public sealed class S2P2BossInterruptCoordinator : MonoBehaviour
             return;
         }
 
+        // 必要な参照と処理条件を確認します。
         if (m_pending == null) return;
+
+        TraceCancellation(m_active, $"State変更 {m_pending.StateName} / {m_pending.Priority}");
         m_active?.Cancel();
         m_active = m_pending;
         m_pending = null;
+        S2P2GroundActionLog.Info(m_owner, "Coordinator",
+            $"State変更予約実行: {m_active.StateName} / {m_active.Priority}, 変更前={m_owner.StateMachine.GetNowState()?.GetType().Name}");
         m_active.Dispatch(m_owner.StateMachine.GetNowState());
     }
 
     /// <summary>StateMachineの更新後、実行世代と結果を追跡します。</summary>
     private void LateUpdate()
     {
+        // 必要な参照と処理条件を確認します。
         if (!IsAvailable || m_completionSent || m_active == null) return;
 
         var previousStatus = m_active.Status;
         m_active.Observe(m_owner.StateMachine.GetNowState(), m_owner.GetStateExecutionStatus());
+
+        // 状態が変化したフレームだけ要求結果と実Stateを出力します。
+        if (previousStatus != m_active.Status)
+        {
+            string message = $"要求={m_active.StateName}: {previousStatus} -> {m_active.Status}, " +
+                $"実State={m_owner.StateMachine.GetNowState()?.GetType().Name}, 実行結果={m_owner.GetStateExecutionStatus()}";
+            if (m_active.Status == S2P2BossRequestStatus.FAILED || m_active.Status == S2P2BossRequestStatus.CANCELLED)
+                S2P2GroundActionLog.Warn(m_owner, "Coordinator", message);
+            else
+                S2P2GroundActionLog.Info(m_owner, "Coordinator", message);
+        }
+
         if (previousStatus == S2P2BossRequestStatus.DISPATCHED &&
             m_active.Status == S2P2BossRequestStatus.FAILED)
         {
@@ -223,18 +309,33 @@ public sealed class S2P2BossInterruptCoordinator : MonoBehaviour
     /// <summary>フェーズObjectiveへ一度だけ完了を通知します。</summary>
     private void SendCompletion()
     {
+        // 必要な参照と処理条件を確認します。
         if (m_completionSent || m_objective == null) return;
         m_completionSent = true;
         m_objective.CompleteFromCoordinator();
     }
 
+    /// <summary>未完了のState要求を取り消す理由を通知します。</summary>
+    /// <param name="ticket">取り消す要求。</param>
+    /// <param name="reason">取り消しの原因。</param>
+    [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+    private void TraceCancellation(S2P2BossStateTicket ticket, string reason)
+    {
+        if (ticket != null && !ticket.IsFinished)
+            S2P2GroundActionLog.Warn(m_owner, "Coordinator", $"キャンセル: {ticket.StateName} / {ticket.Status}, 理由={reason}");
+    }
+
     /// <summary>フェーズルート無効化時にP2からの新しい予約を停止します。</summary>
     private void OnDisable()
     {
+        TraceCancellation(m_pending, "PhaseRoot無効化");
+        TraceCancellation(m_active, "PhaseRoot無効化");
+        m_traceUnavailable = false;
         m_pending?.Cancel();
         m_active?.Cancel();
         m_pending = null;
         m_active = null;
+
         // ケーブルの破壊進捗はリセットしない。戦闘の再開始はシーンを再生成する。
     }
 }

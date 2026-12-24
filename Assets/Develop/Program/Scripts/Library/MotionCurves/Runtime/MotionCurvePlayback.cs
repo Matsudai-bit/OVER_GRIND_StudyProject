@@ -8,22 +8,33 @@ namespace MotionCurves
     /// </summary>
     public sealed class MotionCurvePlayback
     {
+        // 正規化時刻比較の許容誤差。
         private const float TIME_EPSILON = 0.00001f;
         // 再生中に固定するデータと始点
         private MotionCurveAsset m_asset;
+        // 再生開始時の基準姿勢。
         private Pose m_startPose;
+        // 開始姿勢基準の移動差分。
         private Vector3 m_targetTranslation;
+        // 開始姿勢基準の回転差分。
         private Vector3 m_targetEuler;
+        // 移動軸ごとの振幅倍率。
         private Vector3 m_positionScale;
+        // 回転軸ごとの振幅倍率。
         private Vector3 m_rotationScale;
         // Animator normalizedTimeの区間（例：Loop 2～3）
         private float m_beginTime;
+        // 再生区間の終了正規化時刻。
         private float m_endTime;
+        // 前回評価した進行率。
         private float m_lastProgress;
         // 最新サンプルと物理側の提出状態
         private Pose m_pendingPose;
+        // 物理側へ未提出の姿勢が存在するか。
         private bool m_hasPending;
+        // 終端姿勢を物理側へ提出済みか。
         private bool m_endPoseSubmitted;
+        // カーブ再生の現在状態。
         private MotionCurvePlaybackStatus m_status;
 
         /// <summary>区間の進行状態。</summary>
@@ -50,6 +61,8 @@ namespace MotionCurves
         {
             Cancel();
             error = string.Empty;
+
+            // 必要な参照と処理条件を確認します。
             if (asset == null)
             {
                 error = "MotionCurveAssetがありません。";
@@ -68,7 +81,11 @@ namespace MotionCurves
                 error = "開始姿勢、目標値、時間範囲、倍率を確認してください。";
                 return false;
             }
+
+            // 以降の処理に必要な値を計算します。
             float rotationMagnitude = Quaternion.Dot(startPose.rotation, startPose.rotation);
+
+            // 必要な参照と処理条件を確認します。
             if (!MotionCurveAxis.IsFinite(rotationMagnitude) || rotationMagnitude < TIME_EPSILON)
             {
                 error = "開始回転が不正です。";
@@ -87,6 +104,8 @@ namespace MotionCurves
             m_hasPending = false;
             m_endPoseSubmitted = false;
             m_status = MotionCurvePlaybackStatus.WAITING;
+
+            // 処理結果を呼び出し元へ返します。
             return true;
         }
 
@@ -99,6 +118,8 @@ namespace MotionCurves
         {
             if (m_status != MotionCurvePlaybackStatus.WAITING &&
                 m_status != MotionCurvePlaybackStatus.RUNNING) return m_status;
+
+            // 必要な参照と処理条件を確認します。
             if (animator == null || layer < 0 || layer >= animator.layerCount)
                 return LoseState();
 
@@ -108,6 +129,8 @@ namespace MotionCurves
                 // 新しいアニメーションの評価待ちと、再生中の途中離脱を区別します。
                 return m_status == MotionCurvePlaybackStatus.WAITING ? m_status : LoseState();
             }
+
+            // 処理結果を呼び出し元へ返します。
             return SampleNormalizedTime(info.normalizedTime);
         }
 
@@ -118,14 +141,18 @@ namespace MotionCurves
         {
             if (m_status != MotionCurvePlaybackStatus.WAITING &&
                 m_status != MotionCurvePlaybackStatus.RUNNING) return m_status;
+
+            // 必要な参照と処理条件を確認します。
             if (!MotionCurveAxis.IsFinite(stateNormalizedTime)) return LoseState();
             if (stateNormalizedTime < m_beginTime)
                 return m_status == MotionCurvePlaybackStatus.WAITING ? m_status : LoseState();
 
+            // 以降の処理に必要な値を計算します。
             float progress = Mathf.Clamp01((stateNormalizedTime - m_beginTime) / (m_endTime - m_beginTime));
             if (m_status == MotionCurvePlaybackStatus.RUNNING && progress < m_lastProgress - TIME_EPSILON)
                 return LoseState();
 
+            // 必要な参照と処理条件を確認します。
             if (m_status == MotionCurvePlaybackStatus.RUNNING && progress <= m_lastProgress)
                 return m_status;
 
@@ -141,6 +168,8 @@ namespace MotionCurves
             m_lastProgress = progress;
             m_hasPending = true;
             m_status = progress >= 1f ? MotionCurvePlaybackStatus.END_SAMPLED : MotionCurvePlaybackStatus.RUNNING;
+
+            // 処理結果を呼び出し元へ返します。
             return m_status;
         }
 
@@ -173,6 +202,7 @@ namespace MotionCurves
         }
 
         /// <summary>予期しないState離脱・再生時刻の逆行を通知します。</summary>
+        /// <returns>再生状態が失われたことを表すSTATE_LOST。</returns>
         private MotionCurvePlaybackStatus LoseState()
         {
             m_hasPending = false;

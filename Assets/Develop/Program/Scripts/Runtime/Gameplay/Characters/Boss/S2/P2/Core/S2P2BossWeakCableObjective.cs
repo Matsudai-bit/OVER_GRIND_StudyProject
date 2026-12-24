@@ -40,11 +40,13 @@ public sealed class S2P2BossWeakCableObjective : BossPhaseObjective
         StartMonitoring();
     }
 
+    /// <summary>初期化後に弱点破壊の監視を再開します。</summary>
     private void OnEnable()
     {
         if (m_initialized) StartMonitoring();
     }
 
+    /// <summary>弱点破壊のイベント監視を停止します。</summary>
     private void OnDisable()
     {
         StopMonitoring();
@@ -54,6 +56,8 @@ public sealed class S2P2BossWeakCableObjective : BossPhaseObjective
     private void StartMonitoring()
     {
         if (m_isMonitoring) return;
+
+        // 必要な参照と処理条件を確認します。
         if (m_references == null) m_references = GetComponent<S2P2BossReferences>();
         if (m_coordinator == null) m_coordinator = GetComponent<S2P2BossInterruptCoordinator>();
 
@@ -90,6 +94,7 @@ public sealed class S2P2BossWeakCableObjective : BossPhaseObjective
     /// <param name="part">破壊された部位。</param>
     private void HandleBroken(BossBreakablePart part)
     {
+        // 必要な参照と処理条件を確認します。
         if (!m_isMonitoring || IsCompleted || part == null ||
             !m_parts.TryGetValue(part, out var id) || !m_broken.Add(id))
             return;
@@ -102,6 +107,7 @@ public sealed class S2P2BossWeakCableObjective : BossPhaseObjective
     /// <summary>最後のリアクションまたはダウン姿勢保持の完了後だけObjectiveを達成します。</summary>
     internal void CompleteFromCoordinator()
     {
+        // 必要な参照と処理条件を確認します。
         if (m_broken.Count != S2P2BossReferences.SLOT_COUNT)
         {
             Debug.LogError("[S2P2] 全ケーブル破壊前の完了要求を拒否しました。", this);

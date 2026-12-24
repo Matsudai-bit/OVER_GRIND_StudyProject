@@ -14,6 +14,7 @@ public static class S2P2BossDecision
         S2P2BossDecisionParameterAsset parameters, S2P2BossActionId lastGroundAction,
         bool canStomp, bool canAttach, float roll)
     {
+        // 必要な参照と処理条件を確認します。
         if (parameters == null)
             return S2P2BossActionId.IDLE;
 
@@ -27,6 +28,8 @@ public static class S2P2BossDecision
 
         float chance = lastGroundAction == S2P2BossActionId.WALL_ATTACH
             ? parameters.StompAfterWallProbability : parameters.StompProbability;
+
+        // 処理結果を呼び出し元へ返します。
         return IsSelected(roll, chance)
             ? S2P2BossActionId.STOMP : S2P2BossActionId.WALL_ATTACH;
     }
@@ -44,6 +47,7 @@ public static class S2P2BossDecision
         S2P2BossDecisionParameterAsset parameters, bool canSpider, bool canWave,
         bool canCharge, float spiderRoll, float waveRoll, float fallbackRoll)
     {
+        // 必要な参照と処理条件を確認します。
         if (parameters == null)
             return S2P2BossActionId.DROP;
 
@@ -66,6 +70,8 @@ public static class S2P2BossDecision
         }
         if (canSpider) return S2P2BossActionId.CHILD_SPIDER_LAUNCH;
         if (canWave) return S2P2BossActionId.WIRE_SHOCKWAVE;
+
+        // 処理結果を呼び出し元へ返します。
         return S2P2BossActionId.DROP;
     }
 
@@ -76,15 +82,33 @@ public static class S2P2BossDecision
     /// <returns>FLまたはFR。</returns>
     public static S2P2WeakCableId SelectStompLeg(Transform boss, Vector3 playerPosition, S2P2WeakCableId previousLeg)
     {
+        // 必要な参照と処理条件を確認します。
         if (boss == null)
             return S2P2WeakCableId.FR;
-        float side = Vector3.Dot(boss.right, playerPosition - boss.position);
+
+        return SelectStompLeg(boss.right, playerPosition - boss.position, previousLeg);
+    }
+
+    /// <summary>ボスの右方向と対象への相対方向から前脚を選択します。</summary>
+    /// <param name="right">ボスの右方向。</param>
+    /// <param name="targetDirection">判定原点から対象への方向。</param>
+    /// <param name="previousLeg">正面同値時に交互選択する前回の脚。</param>
+    /// <returns>FLまたはFR。</returns>
+    public static S2P2WeakCableId SelectStompLeg(Vector3 right, Vector3 targetDirection, S2P2WeakCableId previousLeg)
+    {
+        // 左右の位置関係から使用する脚を判定します。
+        float side = Vector3.Dot(right, targetDirection);
         if (Mathf.Approximately(side, 0f))
             return previousLeg == S2P2WeakCableId.FL ? S2P2WeakCableId.FR : S2P2WeakCableId.FL;
+
+        // 処理結果を呼び出し元へ返します。
         return side > 0f ? S2P2WeakCableId.FR : S2P2WeakCableId.FL;
     }
 
     /// <summary>端点0/1でも確率通りに判定します。</summary>
+    /// <param name="roll">選択判定に用いる0以上1未満の乱数。</param>
+    /// <param name="probability">選択する確率（0〜1）。</param>
+    /// <returns>true：抽選で選択されました。false：選択されませんでした。</returns>
     private static bool IsSelected(float roll, float probability)
     {
         return probability >= 1f || (probability > 0f && Mathf.Clamp01(roll) < probability);

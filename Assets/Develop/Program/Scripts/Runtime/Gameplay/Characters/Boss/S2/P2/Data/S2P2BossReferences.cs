@@ -42,6 +42,7 @@ public sealed class S2P2BossReferences : MonoBehaviour
     [SerializeField] private Transform m_downFxOrigin;
     // 踏みつけ波の発生位置
     [SerializeField] private Transform m_stompWaveOriginFL;
+    // 右前脚の踏みつけ波発生地点。
     [SerializeField] private Transform m_stompWaveOriginFR;
 
     /// <summary>意思決定パラメータ。</summary>
@@ -104,6 +105,7 @@ public sealed class S2P2BossReferences : MonoBehaviour
     /// <returns>true：有効。false：設定不備。</returns>
     public bool ValidateWeakCables()
     {
+        // 必要な参照と処理条件を確認します。
         if (m_weakCableSlots == null || m_weakCableSlots.Length != SLOT_COUNT)
             return false;
 
@@ -116,6 +118,8 @@ public sealed class S2P2BossReferences : MonoBehaviour
                 !ids.Add(slot.Id) || !parts.Add(slot.Part))
                 return false;
         }
+
+        // 処理結果を呼び出し元へ返します。
         return ids.Count == SLOT_COUNT;
     }
 
@@ -127,6 +131,7 @@ public sealed class S2P2BossReferences : MonoBehaviour
     {
         slot = null;
         float bestDistance = -1f;
+
         // ID順とすることでHierarchyの並び順に依存しません。
         for (int index = 0; index < SLOT_COUNT; ++index)
         {
@@ -142,6 +147,8 @@ public sealed class S2P2BossReferences : MonoBehaviour
             bestDistance = distance;
             slot = candidate;
         }
+
+        // 処理結果を呼び出し元へ返します。
         return slot != null;
     }
 
@@ -152,6 +159,7 @@ public sealed class S2P2BossReferences : MonoBehaviour
         if (!ValidateWeakCables())
             Debug.LogError("[S2P2] 弱点ケーブル4本のID/部位設定に不足または重複があります。", this);
 
+        // 必要な参照と処理条件を確認します。
         if (m_wallSlots == null || m_wallSlots.Length != SLOT_COUNT)
             Debug.LogWarning("[S2P2] 壁地点の要素数が4ではありません。", this);
         if (m_wireSlots == null || m_wireSlots.Length != SLOT_COUNT)

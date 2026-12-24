@@ -12,13 +12,17 @@ public sealed class S2BossPhaseTransitionHandler : MonoBehaviour, IBossIdleState
     private BossPhaseController m_phaseController;
     // 完了したフェーズのAnimator
     private Animator m_heldAnimator;
+    // 姿勢保持前のAnimator再生速度。
     private float m_previousAnimatorSpeed;
     // 移動に使用するRigidbody
     private Rigidbody m_heldBody;
+    // 姿勢保持前のRigidbody拘束設定。
     private RigidbodyConstraints m_previousConstraints;
     // 二重通知防止
     private bool m_isHolding;
+    // フェーズ遷移時に保持する位置。
     private Vector3 m_heldPosition;
+    // フェーズ遷移時に保持する回転。
     private Quaternion m_heldRotation;
 
     /// <summary>P2の完了姿勢を保持しているか。</summary>
@@ -31,34 +35,45 @@ public sealed class S2BossPhaseTransitionHandler : MonoBehaviour, IBossIdleState
     /// <summary>姿勢保持後に一度だけ通知します。将来のカットシーン接続用です。</summary>
     public event Action<BossPhaseID> CompletionHeld;
 
+    /// <summary>ボス本体とフェーズ制御への参照を取得します。</summary>
     private void Awake()
     {
         m_owner = GetComponent<BossController>();
         m_phaseController = GetComponent<BossPhaseController>();
     }
 
+    /// <summary>フェーズ完了とフェーズ変更の通知を購読します。</summary>
     private void OnEnable()
     {
+        // 必要な参照と処理条件を確認します。
         if (m_phaseController == null) return;
+
+        // 必要なイベントの購読状態を更新します。
         m_phaseController.PhaseCompletionRequested += HandleCompletion;
         m_phaseController.PhaseChanged += HandlePhaseChanged;
         if (m_isHolding && m_phaseController.CurrentPhase != BossPhaseID.PHASE_2)
             ReleaseCompletionHold();
     }
 
+    /// <summary>フェーズ通知の購読を解除し保持状態を解除します。</summary>
     private void OnDisable()
     {
+        // 必要な参照と処理条件を確認します。
         if (m_phaseController == null) return;
+
+        // 必要なイベントの購読状態を更新します。
         m_phaseController.PhaseCompletionRequested -= HandleCompletion;
         m_phaseController.PhaseChanged -= HandlePhaseChanged;
     }
 
+    /// <summary>フェーズ完了時の保持状態を解除します。</summary>
     private void OnDestroy() => ReleaseCompletionHold();
 
     /// <summary>P2完了待機中はIdleに移行せず、通常時はP2専用Idleを使用します。</summary>
     /// <param name="owner">対象ボス。</param>
     public void ForceIdle(BossController owner)
     {
+        // 必要な参照と処理条件を確認します。
         if (owner == null || m_phaseController == null || m_isHolding ||
             m_phaseController.IsTransitioning || m_phaseController.CurrentPhase != BossPhaseID.PHASE_2)
             return;
@@ -71,8 +86,10 @@ public sealed class S2BossPhaseTransitionHandler : MonoBehaviour, IBossIdleState
     }
 
     /// <summary>最終リアクション又はダウン姿勢保持が済んだ後に実行します。</summary>
+    /// <param name="phaseID">通知されたボスフェーズID。</param>
     private void HandleCompletion(BossPhaseID phaseID)
     {
+        // 必要な参照と処理条件を確認します。
         if (phaseID != BossPhaseID.PHASE_2 || m_isHolding || m_owner == null) return;
         m_isHolding = true;
 
@@ -109,6 +126,7 @@ public sealed class S2BossPhaseTransitionHandler : MonoBehaviour, IBossIdleState
     }
 
     /// <summary>将来、明示的に次フェーズへ進めた場合に保持を解除します。</summary>
+    /// <param name="phaseID">通知されたボスフェーズID。</param>
     private void HandlePhaseChanged(BossPhaseID phaseID)
     {
         if (phaseID != BossPhaseID.PHASE_2) ReleaseCompletionHold();
@@ -119,6 +137,8 @@ public sealed class S2BossPhaseTransitionHandler : MonoBehaviour, IBossIdleState
     {
         if (!m_isHolding) return;
         m_isHolding = false;
+
+        // 必要な参照と処理条件を確認します。
         if (m_heldAnimator != null) m_heldAnimator.speed = m_previousAnimatorSpeed;
         if (m_heldBody != null) m_heldBody.constraints = m_previousConstraints;
         m_heldAnimator = null;

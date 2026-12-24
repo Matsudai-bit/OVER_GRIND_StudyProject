@@ -7,6 +7,7 @@ using UnityEngine;
 /// <summary>シーンやAssetを変更せずに、P2の基盤ロジックを確認するEditorチェックです。</summary>
 public static class S2P2FoundationCheckEditor
 {
+    // Editorでのメニュー登録先。
     private const string MENU_PATH = "Tools/OVER GRIND/Boss2/P2/Run Foundation Checks";
 
     /// <summary>既定値で行動選択、優先度、ランダム候補の一巡を確認します。</summary>
@@ -17,6 +18,7 @@ public static class S2P2FoundationCheckEditor
     }
 
     /// <summary>各項目を独立して実行し、結果を返します。</summary>
+    /// <returns>各チェックの成功・失敗と詳細をまとめた一覧。</returns>
     private static List<EditorCheckReportEditor.Result> CollectChecks()
     {
         var results = new List<EditorCheckReportEditor.Result>();
@@ -29,10 +31,13 @@ public static class S2P2FoundationCheckEditor
             EditorCheckReportEditor.Check(results, "ShuffleBag 一巡抽選", CheckShuffleBag);
         }
         finally { UnityEngine.Object.DestroyImmediate(parameters); }
+
+        // 処理結果を呼び出し元へ返します。
         return results;
     }
 
     /// <summary>地上行動の確率と連続踏みつけ禁止を確認します。</summary>
+    /// <param name="parameters">行動に使用するパラメータアセット。</param>
     private static void CheckGround(S2P2BossDecisionParameterAsset parameters)
     {
         Require(S2P2BossDecision.SelectGround(parameters, S2P2BossActionId.NONE, true, true, 0.39f)
@@ -48,6 +53,7 @@ public static class S2P2FoundationCheckEditor
     }
 
     /// <summary>壁行動の順次抽選と全候補不可時のフォールバックを確認します。</summary>
+    /// <param name="parameters">行動に使用するパラメータアセット。</param>
     private static void CheckWall(S2P2BossDecisionParameterAsset parameters)
     {
         Require(S2P2BossDecision.SelectWall(parameters, true, true, true, 0.3f, 0.9f, 0.5f)

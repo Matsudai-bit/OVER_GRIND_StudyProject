@@ -7,11 +7,17 @@ using Tone = OverGrind.EditorUI.EditorUi.Tone;
 [CustomEditor(typeof(GroundShockwaveParameterAsset))]
 public sealed class GroundShockwaveParameterEditor : Editor
 {
+    // 操作ガイドの開閉状態。
     private bool m_help;
+    /// <summary>リング形状、拡大、攻撃設定および検証結果を表示します。</summary>
     public override void OnInspectorGUI()
     {
         serializedObject.Update();
+
+        // 現在の設定と操作用コントロールを描画します。
         EditorUi.Title("地上衝撃波", "見た目のVFXとは独立したリング判定を設定します。");
+
+        // 「形状」の設定項目を描画します。
         using (EditorUi.Card("形状", Tone.BASIC))
         {
             EditorUi.Number(serializedObject.FindProperty("m_startRadius"), "開始外半径 (m)", 0.01f);
@@ -20,11 +26,15 @@ public sealed class GroundShockwaveParameterEditor : Editor
             EditorUi.Number(serializedObject.FindProperty("m_height"), "判定高さ (m)", 0.01f);
             EditorUi.Property(serializedObject, "m_segmentCount", "Convex分割数");
         }
+
+        // 「拡大・エフェクト」の設定項目を描画します。
         using (EditorUi.Card("拡大・エフェクト", Tone.DETAIL))
         {
             EditorUi.Number(serializedObject.FindProperty("m_speed"), "拡大速度 (m/s)", 0.01f);
             EditorUi.Number(serializedObject.FindProperty("m_effectTailSeconds"), "余韻 (s)", 0f);
         }
+
+        // 「攻撃」の設定項目を描画します。
         using (EditorUi.Card("攻撃", Tone.REFERENCE))
         {
             EditorUi.Property(serializedObject, "m_damage", "ダメージ");
@@ -35,6 +45,8 @@ public sealed class GroundShockwaveParameterEditor : Editor
         }
         serializedObject.ApplyModifiedProperties();
         var asset = (GroundShockwaveParameterAsset)target;
+
+        // 必要な参照と処理条件を確認します。
         if (asset.TryValidate(out string error))
         {
             EditorUi.Status("設定済み", Tone.SUCCESS);

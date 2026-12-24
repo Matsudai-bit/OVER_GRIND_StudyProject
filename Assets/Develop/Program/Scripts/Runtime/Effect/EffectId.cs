@@ -55,4 +55,5 @@ public enum EffectId
     S1P3_BOSS_OIL_LOOP = 108,
     S1P3_BOSS_MOVE_LOOP = 109,
     S1P3_BOSS_MOVE_SMOKE = 110,
+    S2P2_BOSS_STOMP_WAVE = 112,
 }

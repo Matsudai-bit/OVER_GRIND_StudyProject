@@ -7,8 +7,11 @@ namespace MotionCurves
     [Serializable]
     public sealed class MotionCurveAxis
     {
+        // カーブ値の推奨下限。
         public const float RECOMMENDED_MIN = -1f;
+        // カーブ値の推奨上限。
         public const float RECOMMENDED_MAX = 2f;
+        // 浮動小数点の比較許容誤差。
         private const float EPSILON = 0.00001f;
 
         // 正規化時間を入力とするカーブ
@@ -48,12 +51,15 @@ namespace MotionCurves
         /// <returns>始点基準の変位。</returns>
         public float Evaluate(float normalizedTime, float targetAmount, float excursionScale = 1f)
         {
+            // 以降の処理に必要な値を計算します。
             float time = Mathf.Clamp01(normalizedTime);
+
             // 浮動小数誤差や端点調整にかかわらず、開始・目標姿勢を保証します。
             if (time <= 0f) return 0f;
             if (time >= 1f) return targetAmount;
             if (m_curve == null || m_curve.length < 2) return targetAmount * time;
 
+            // 以降の処理に必要な値を計算します。
             float start = m_curve.Evaluate(0f);
             float end = m_curve.Evaluate(1f);
             float current = m_curve.Evaluate(time);
@@ -66,8 +72,11 @@ namespace MotionCurves
             }
 
             float span = end - start;
+
             // Yの縮尺を変更しても、始端・終端の再正規化により形状を維持します。
             if (Mathf.Abs(span) <= EPSILON) return targetAmount * time;
+
+            // 処理結果を呼び出し元へ返します。
             return targetAmount * ((current - start) / span);
         }
 
@@ -77,6 +86,8 @@ namespace MotionCurves
         public bool TryValidate(out string error)
         {
             error = string.Empty;
+
+            // 必要な参照と処理条件を確認します。
             if (m_curve == null || m_curve.length < 2)
             {
                 error = "始点・終点の2キー以上が必要です。";
@@ -115,10 +126,13 @@ namespace MotionCurves
                 error = "進行度型は始端と終端を異なる値にしてください。往復型へ切替可能です。";
                 return false;
             }
+
+            // 処理結果を呼び出し元へ返します。
             return true;
         }
 
         /// <summary>独立した軸データを複製します。</summary>
+        /// <returns>元の軸データから独立した複製。</returns>
         public MotionCurveAxis Clone() => new MotionCurveAxis(m_curve, m_mode, m_referenceAmount);
 
         /// <summary>AnimationCurveを深く複製します。</summary>
@@ -126,6 +140,7 @@ namespace MotionCurves
         /// <returns>複製されたカーブ。</returns>
         public static AnimationCurve CloneCurve(AnimationCurve curve)
         {
+            // 必要な参照と処理条件を確認します。
             if (curve == null) return null;
             return new AnimationCurve(curve.keys)
             {

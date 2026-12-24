@@ -15,10 +15,12 @@ public sealed class BossGameplayControl
     /// <summary>
     /// 現在ゲームプレイ操作が有効か取得します。
     /// </summary>
+    ///
     public bool IsControlEnabled { get; private set; }
 
     private void Awake()
     {
+        IsControlEnabled = true;
         ResolveReferences();
     }
 
@@ -69,7 +71,11 @@ public sealed class BossGameplayControl
     {
         // 完了姿勢保持中はGraphを再開しません（通常のボス1には影響しません）。
         if (m_bossController != null && m_bossController.IsStateExecutionSuspended) return;
+
+        // 操作・実行結果を通知します。
         Debug.Log("ボスを停止解除します");
+
+        // 必要な参照と処理条件を確認します。
         if (!phaseController.TryGetCurrentPhaseComponent(
             out BehaviorGraphAgent agent))
         {

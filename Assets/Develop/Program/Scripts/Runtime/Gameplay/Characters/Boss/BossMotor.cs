@@ -67,6 +67,7 @@ public sealed class BossMotor : MonoBehaviour
         float acceleration,
         float deltaTime)
     {
+        // 必要な参照と処理条件を確認します。
         if (m_rigidbody == null)
         {
             return;

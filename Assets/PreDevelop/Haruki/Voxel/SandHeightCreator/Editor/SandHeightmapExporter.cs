@@ -9,7 +9,7 @@ using UnityEngine;
 public static class SandHeightmapExporter
 {
     /// <summary>
-    /// ハイトマップデータをグレースケール PNG としてプロジェクト内に保存し、インポート設定を自動最適化します。
+    /// ハイトマップデータをグレースケール PNG としてプロジェクト内に保存します。
     /// </summary>
     /// <param name="data">書き出すハイトマップデータ。</param>
     /// <param name="defaultFileName">保存ダイアログの初期ファイル名。</param>
@@ -19,14 +19,33 @@ public static class SandHeightmapExporter
     /// </returns>
     public static bool ExportHeightmapPng(SandHeightmapCanvasData data, string defaultFileName)
     {
+        return ExportHeightmapPng(data, defaultFileName, out _);
+    }
+
+    /// <summary>
+    /// ハイトマップデータをグレースケール PNG としてプロジェクト内に保存し、
+    /// インポート済み Texture2D アセットを返します。
+    /// </summary>
+    /// <param name="data">書き出すハイトマップデータ。</param>
+    /// <param name="defaultFileName">保存ダイアログの初期ファイル名。</param>
+    /// <param name="exportedTexture">書き出してインポートされた Texture2D アセット。</param>
+    /// <returns>
+    /// true：保存とインポートに成功しました。
+    /// false：キャンセルまたはエラーにより保存されませんでした。
+    /// </returns>
+    public static bool ExportHeightmapPng(SandHeightmapCanvasData data, string defaultFileName, out Texture2D exportedTexture)
+    {
+        exportedTexture = null;
+
         if (data == null)
         {
             return false;
         }
 
+        string safeName = string.IsNullOrWhiteSpace(defaultFileName) ? "SandHeightmap" : defaultFileName;
         string assetPath = EditorUtility.SaveFilePanelInProject(
             "ハイトマップをPNG保存",
-            defaultFileName,
+            safeName,
             "png",
             "ハイトマップテクスチャの保存先を指定してください。"
         );
@@ -71,14 +90,14 @@ public static class SandHeightmapExporter
             importer.SaveAndReimport();
         }
 
-        Texture2D savedAsset = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
-        if (savedAsset != null)
+        exportedTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+        if (exportedTexture != null)
         {
-            EditorGUIUtility.PingObject(savedAsset);
+            EditorGUIUtility.PingObject(exportedTexture);
         }
 
         Debug.Log($"[SandHeightmapCreator] ハイトマップを書き出しました: {assetPath} ({res}x{res})");
-        return true;
+        return exportedTexture != null;
     }
 
     /// <summary>
@@ -107,7 +126,6 @@ public static class SandHeightmapExporter
         }
         else
         {
-            // Read/Write が無効なテクスチャも一時 RenderTexture 経由で安全に読み取る
             RenderTexture prevActive = RenderTexture.active;
             RenderTexture tempRt = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
             Graphics.Blit(sourceTexture, tempRt);

@@ -6,6 +6,7 @@ namespace MotionCurves
     [CreateAssetMenu(fileName = "MotionCurve", menuName = "Game/Animation/Motion Curve")]
     public sealed class MotionCurveAsset : ScriptableObject
     {
+        // 移動XYZ・回転XYZの合計軸数。
         public const int AXIS_COUNT = 6;
 
         [Header("時間情報")]
@@ -16,13 +17,19 @@ namespace MotionCurves
         // インポート元の名称
         [SerializeField] private string m_sourceLabel = string.Empty;
 
+        // ローカルX軸の移動カーブ。
         [Header("移動 XYZ")]
         [SerializeField] private MotionCurveAxis m_positionX = new MotionCurveAxis();
+        // ローカルY軸の移動カーブ。
         [SerializeField] private MotionCurveAxis m_positionY = new MotionCurveAxis();
+        // ローカルZ軸の移動カーブ。
         [SerializeField] private MotionCurveAxis m_positionZ = new MotionCurveAxis();
+        // ローカルX軸の回転カーブ。
         [Header("回転 XYZ")]
         [SerializeField] private MotionCurveAxis m_rotationX = new MotionCurveAxis();
+        // ローカルY軸の回転カーブ。
         [SerializeField] private MotionCurveAxis m_rotationY = new MotionCurveAxis();
+        // ローカルZ軸の回転カーブ。
         [SerializeField] private MotionCurveAxis m_rotationZ = new MotionCurveAxis();
 
         /// <summary>編集時の基準秒数。</summary>
@@ -39,6 +46,8 @@ namespace MotionCurves
             m_rotationY.ReferenceDelta, m_rotationZ.ReferenceDelta);
 
         /// <summary>アセットの基準時間を設定します。</summary>
+        /// <param name="durationSeconds">アニメーションの基準時間（秒）。</param>
+        /// <param name="frameRate">基準フレームレート（fps）。</param>
         public void SetTiming(float durationSeconds, float frameRate)
         {
             m_durationSeconds = durationSeconds;
@@ -46,6 +55,7 @@ namespace MotionCurves
         }
 
         /// <summary>元データ名を設定します。</summary>
+        /// <param name="sourceLabel">インポート元など識別用の名称。</param>
         public void SetSourceLabel(string sourceLabel) => m_sourceLabel = sourceLabel ?? string.Empty;
 
         /// <summary>軸を取得します。0～2は移動、3～5は回転です。</summary>
@@ -88,6 +98,8 @@ namespace MotionCurves
         public bool TryValidate(out string error)
         {
             error = string.Empty;
+
+            // 必要な参照と処理条件を確認します。
             if (!MotionCurveAxis.IsFinite(m_durationSeconds) || m_durationSeconds <= 0f ||
                 !MotionCurveAxis.IsFinite(m_frameRate) || m_frameRate <= 0f ||
                 !MotionCurveAxis.IsFinite(m_durationSeconds * m_frameRate))
@@ -109,6 +121,8 @@ namespace MotionCurves
                     return false;
                 }
             }
+
+            // 処理結果を呼び出し元へ返します。
             return true;
         }
     }

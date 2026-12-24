@@ -10,15 +10,21 @@ public sealed class BossPhaseAttackSettingsProviderEditor : Editor
 {
     // 狭いInspectorでも表示できる切り替え欄
     private static readonly string[] TABS = { "概要", "ダメージ設定", "Hitbox対応", "攻撃設定", "参照設定", "マニュアル" };
+    // 表示中の設定タブ。
     private int m_tab;
+    // 一覧の絞り込み文字列。
     private string m_filter = "";
+    // ダメージアセットの編集表示状態。
     private bool m_editDamageAsset;
+    // 検証結果の表示状態。
     private bool m_showValidation = true;
     // ダメージAssetの既存Inspectorを再利用するためのキャッシュ
     private Editor m_damageEditor;
 
+    /// <summary>埋め込みEditorを破棄して参照を解除します。</summary>
     private void OnDisable()
     {
+        // 必要な参照と処理条件を確認します。
         if (m_damageEditor != null) DestroyImmediate(m_damageEditor);
         m_damageEditor = null;
     }
@@ -27,12 +33,18 @@ public sealed class BossPhaseAttackSettingsProviderEditor : Editor
     public override void OnInspectorGUI()
     {
         serializedObject.Update();
+
+        // 現在の設定と操作用コントロールを描画します。
         DrawScript(serializedObject);
+
+        // 必要な参照と処理条件を確認します。
         if (serializedObject.FindProperty(BINDINGS) == null || serializedObject.FindProperty(GROUPS) == null)
         {
             DrawDefaultInspector();
             return;
         }
+
+        // 現在の設定と操作用コントロールを描画します。
         EditorUi.Title("フェーズ攻撃設定", target.GetType().Name);
         m_tab = GUILayout.SelectionGrid(m_tab, TABS, EditorGUIUtility.currentViewWidth < 330f ? 2 : 3);
         if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -56,11 +68,16 @@ public sealed class BossPhaseAttackSettingsProviderEditor : Editor
         serializedObject.ApplyModifiedProperties();
     }
 
+    /// <summary>攻撃と判定の対応表および検証結果を描画します。</summary>
+    /// <param name="report">エラー・警告を記録する検証結果。</param>
+    /// <param name="rows">攻撃とHitboxの対応を示す検証行の一覧。</param>
     private void DrawOverview(BossAttackSettingsEditorValidator.Report report,
         List<BossAttackSettingsEditorValidator.MappingRow> rows)
     {
         m_showValidation = EditorGUILayout.Foldout(m_showValidation, "検証詳細", true);
         if (m_showValidation) report.Draw();
+
+        // 「攻撃 → 判定 → ダメージ」の設定項目を描画します。
         using (EditorUi.Card("攻撃 → 判定 → ダメージ", EditorUi.Tone.REFERENCE))
         {
             m_filter = EditorGUILayout.TextField("検索", m_filter);
@@ -82,12 +99,18 @@ public sealed class BossPhaseAttackSettingsProviderEditor : Editor
             }
             if (displayed == 0 && rows.Count > 0) EditorUi.Note("検索に一致する攻撃/Hitboxがありません。");
         }
+
+        // 現在の設定と操作用コントロールを描画します。
         EditorUi.Note("検証は設定値のみを確認します。実際のアニメーションイベント・判定形状はPlay Modeで確認してください。");
     }
 
+    /// <summary>フェーズ専用ダメージアセットの設定と埋め込みInspectorを描画します。</summary>
     private void DrawDamage()
     {
+        // 処理対象の参照を取得します。
         var parameter = serializedObject.FindProperty(PARAMETER_ASSET);
+
+        // 「ダメージパラメータ」の設定項目を描画します。
         using (EditorUi.Card("ダメージパラメータ", EditorUi.Tone.DETAIL))
         {
             System.Type assetType = target is S1BossPhaseAttackSettingsProvider ? typeof(S1BossAttackDamageParameterAsset) :
@@ -111,8 +134,10 @@ public sealed class BossPhaseAttackSettingsProviderEditor : Editor
         }
     }
 
+    /// <summary>Hitbox IDとAttackHitboxの対応を編集する一覧を描画します。</summary>
     private void DrawBindings()
     {
+        // 現在の設定と操作用コントロールを描画します。
         EditorUi.Note("1つのHitbox IDに複数のAttackHitboxを登録できます。同じ判定の重複登録はできません。");
         DrawList(serializedObject.FindProperty(BINDINGS), "＋ Hitbox対応を追加", EditorUi.Tone.REFERENCE,
             p => GetEnumName(p.FindPropertyRelative(HITBOX_ID)),
@@ -124,8 +149,10 @@ public sealed class BossPhaseAttackSettingsProviderEditor : Editor
             p => { ResetEnum(p, HITBOX_ID); ResetList(p, HITBOXES); });
     }
 
+    /// <summary>攻撃IDから有効にするHitbox ID群の編集欄を描画します。</summary>
     private void DrawGroups()
     {
+        // 現在の設定と操作用コントロールを描画します。
         EditorUi.Note("1つのAttackIdentifierから有効化するHitbox ID群を設定します。");
         DrawList(serializedObject.FindProperty(GROUPS), "＋ 攻撃グループを追加", EditorUi.Tone.BASIC,
             GetAttackName,
@@ -137,11 +164,15 @@ public sealed class BossPhaseAttackSettingsProviderEditor : Editor
             p => { ResetObject(p, ATTACK_ID); ResetList(p, HITBOX_IDS); });
     }
 
+    /// <summary>ダメージ管理とHitbox Registryへの参照設定を描画します。</summary>
     private void DrawReferences()
     {
+        // 処理対象の参照を取得します。
         var controller = serializedObject.FindProperty(CONTROLLER);
         var registry = serializedObject.FindProperty(REGISTRY);
         var component = (Component)target;
+
+        // 「BossRootコンポーネント」の設定項目を描画します。
         using (EditorUi.Card("BossRootコンポーネント", EditorUi.Tone.REFERENCE))
         {
             System.Type controllerType = target is S1BossPhaseAttackSettingsProvider ? typeof(S1BossAttackDamageController) :
@@ -157,11 +188,15 @@ public sealed class BossPhaseAttackSettingsProviderEditor : Editor
                     registry.objectReferenceValue = component.GetComponentInParent<AttackHitboxRegistry>(true);
             }
         }
+
+        // 現在の設定と操作用コントロールを描画します。
         DrawPropertiesExcluding(serializedObject, "m_Script", PARAMETER_ASSET, BINDINGS, GROUPS, CONTROLLER, REGISTRY);
     }
 
+    /// <summary>フェーズ攻撃設定の使い方と注意事項を描画します。</summary>
     private static void DrawManual()
     {
+        // 現在の設定と操作用コントロールを描画します。
         EditorUi.ManualSection("セットアップ", EditorUi.Tone.BASIC,
             "ダメージ設定：対応するステージのAssetを指定する。",
             "Hitbox対応：各IDに実際のAttackHitboxを登録する。",

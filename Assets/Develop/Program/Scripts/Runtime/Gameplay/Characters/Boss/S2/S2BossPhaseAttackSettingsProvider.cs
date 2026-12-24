@@ -53,6 +53,8 @@ public sealed class S2BossPhaseAttackSettingsProvider : BossPhaseAttackSettingsP
             ClearDamageSettings();
             return false;
         }
+
+        // 処理結果を呼び出し元へ返します。
         return true;
     }
 
@@ -60,6 +62,7 @@ public sealed class S2BossPhaseAttackSettingsProvider : BossPhaseAttackSettingsP
     public override void ClearDamageSettings()
     {
         ResolveReferences();
+
         // 別のボスの参照を誤指定しても、そのボスの設定を解除しません。
         if (!HasOwnRootReferences()) return;
         m_attackHitboxRegistry.ClearHitboxGroups();
@@ -69,6 +72,7 @@ public sealed class S2BossPhaseAttackSettingsProvider : BossPhaseAttackSettingsP
     /// <summary>親のBossRootから未設定参照を取得します。</summary>
     private void ResolveReferences()
     {
+        // 必要な参照と処理条件を確認します。
         if (m_attackDamageController == null)
             m_attackDamageController = GetComponentInParent<S2BossAttackDamageController>(true);
         if (m_attackHitboxRegistry == null)
@@ -76,8 +80,10 @@ public sealed class S2BossPhaseAttackSettingsProvider : BossPhaseAttackSettingsP
     }
 
     /// <summary>同じBossRootへの参照かを確認します。</summary>
+    /// <returns>true：ダメージ管理とRegistryが同じBossRootに属します。false：参照が不正です。</returns>
     private bool HasOwnRootReferences()
     {
+        // 処理対象の参照を取得します。
         var owner = GetComponentInParent<BossController>(true);
         return owner != null && m_attackDamageController != null && m_attackHitboxRegistry != null &&
             m_attackDamageController.gameObject == owner.gameObject &&
@@ -86,5 +92,6 @@ public sealed class S2BossPhaseAttackSettingsProvider : BossPhaseAttackSettingsP
             (owner.AttackDamageController == null || owner.AttackDamageController == m_attackDamageController);
     }
 
+    /// <summary>Inspector追加時に本体攻撃設定への参照を補完します。</summary>
     private void Reset() => ResolveReferences();
 }

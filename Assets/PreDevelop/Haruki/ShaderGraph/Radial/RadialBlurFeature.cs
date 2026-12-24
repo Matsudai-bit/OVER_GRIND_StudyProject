@@ -24,6 +24,10 @@ public class RadialBlurFeature : ScriptableRendererFeature
         private const string COPY_BACK_PASS_NAME = "RadialBlur_CopyBack";
         /// <summary>使用するシェーダーのパスインデックス</summary>
         private const int SHADER_PASS_INDEX = 0;
+        /// <summary>フルスクリーン三角形描画用の頂点数</summary>
+        private const int FULLSCREEN_TRIANGLE_VERTEX_COUNT = 3;
+        /// <summary>描画インスタンス数</summary>
+        private const int DRAW_INSTANCE_COUNT = 1;
 
         /// <summary>画面中央のUV座標値</summary>
         private const float SCREEN_CENTER_COORD = 0.5f;
@@ -41,6 +45,10 @@ public class RadialBlurFeature : ScriptableRendererFeature
 
         // --- シェーダープロパティID ---
 
+        /// <summary>_BlitTextureのプロパティID</summary>
+        private static readonly int PROP_BLIT_TEXTURE = Shader.PropertyToID("_BlitTexture");
+        /// <summary>_BlitScaleBiasのプロパティID</summary>
+        private static readonly int PROP_BLIT_SCALE_BIAS = Shader.PropertyToID("_BlitScaleBias");
         /// <summary>_BlurStrengthのプロパティID</summary>
         private static readonly int PROP_BLUR_STRENGTH = Shader.PropertyToID("_BlurStrength");
         /// <summary>_SampleCountのプロパティID</summary>
@@ -54,20 +62,46 @@ public class RadialBlurFeature : ScriptableRendererFeature
         /// <summary>_BlurCenterのプロパティID</summary>
         private static readonly int PROP_BLUR_CENTER = Shader.PropertyToID("_BlurCenter");
 
+        // --- 静的メンバー変数 ---
+
+        /// <summary>マテリアルアセットを汚さずにパラメータを渡すための共有MaterialPropertyBlock</summary>
+        private static readonly MaterialPropertyBlock m_sPropertyBlock = new MaterialPropertyBlock();
+
         // --- メンバー変数 ---
 
-        /// <summary>ブラー描画用のマテリアル</summary>
+        /// <summary>ブラー描画用のマテリアル（読み取り専用として扱う）</summary>
         private Material m_blurMaterial;
 
         /// <summary>
-        /// RenderGraphのパス間で受け渡すデータクラス。
+        /// ブラー適用パス用のデータ受け渡しクラス。
         /// </summary>
-        private class PassData
+        private class ApplyBlurPassData
         {
             /// <summary>入力元テクスチャハンドル</summary>
             public TextureHandle m_sourceTexture;
             /// <summary>描画に使用するマテリアル</summary>
             public Material m_material;
+            /// <summary>減衰適用後のブラー強度</summary>
+            public float m_blurStrength;
+            /// <summary>サンプリング回数</summary>
+            public int m_sampleCount;
+            /// <summary>マスク半径</summary>
+            public float m_maskRadius;
+            /// <summary>マスクコントラスト</summary>
+            public float m_maskContrast;
+            /// <summary>ディザ強度</summary>
+            public float m_ditherStrength;
+            /// <summary>ブラーの中心UV座標</summary>
+            public Vector2 m_blurCenter;
+        }
+
+        /// <summary>
+        /// 書き戻しパス用のデータ受け渡しクラス。
+        /// </summary>
+        private class CopyBackPassData
+        {
+            /// <summary>入力元テクスチャハンドル</summary>
+            public TextureHandle m_sourceTexture;
         }
 
         /// <summary>
@@ -111,8 +145,13 @@ public class RadialBlurFeature : ScriptableRendererFeature
                 return;
             }
 
-            // Volumeの値と減衰計算をマテリアルに反映（減衰により強度が0になった場合は描画をスキップ）
-            if (!TryUpdateMaterialParameters(volume, cameraData.camera))
+            // ブラーの中心UV座標と減衰後の最終強度を計算（強度が0になった場合は描画をスキップ）
+            if (!TryCalculateBlurParameters(volume, cameraData.camera, out Vector2 centerUV, out float effectiveBlurStrength))
+            {
+                return;
+            }
+
+            if (effectiveBlurStrength <= MIN_ACTIVE_BLUR_STRENGTH)
             {
                 return;
             }
@@ -121,44 +160,10 @@ public class RadialBlurFeature : ScriptableRendererFeature
             TextureHandle tempTexture = CreateTempTexture(renderGraph, cameraData);
 
             // 1回目の描画：カメラ映像にブラーをかけて一時テクスチャへ出力
-            RecordApplyBlurPass(renderGraph, sourceTexture, tempTexture);
+            RecordApplyBlurPass(renderGraph, sourceTexture, tempTexture, volume, centerUV, effectiveBlurStrength);
 
             // 2回目の描画：一時テクスチャからカメラ映像へ書き戻す
             RecordCopyBackPass(renderGraph, tempTexture, sourceTexture);
-        }
-
-        /// <summary>
-        /// Volumeの設定値および各種減衰を計算してマテリアルに反映します。
-        /// </summary>
-        /// <param name="volume">ラジアルブラーのVolumeコンポーネント。</param>
-        /// <param name="camera">現在描画中のカメラ。</param>
-        /// <returns>
-        /// true：有効なブラー強度が計算され、描画可能です。
-        /// false：減衰によってブラー強度が0になったかカメラ背面のため、描画をスキップします。
-        /// </returns>
-        private bool TryUpdateMaterialParameters(RadialBlurVolume volume, Camera camera)
-        {
-            // ブラーの中心UV座標と減衰後の最終ブラー強度を計算
-            if (!TryCalculateBlurParameters(volume, camera, out Vector2 centerUV, out float effectiveBlurStrength))
-            {
-                return false;
-            }
-
-            // 減衰後の強度がほぼ0であれば描画しない
-            if (effectiveBlurStrength <= MIN_ACTIVE_BLUR_STRENGTH)
-            {
-                return false;
-            }
-
-            // 各パラメータをマテリアルにセット
-            m_blurMaterial.SetFloat(PROP_BLUR_STRENGTH, effectiveBlurStrength);
-            m_blurMaterial.SetInt(PROP_SAMPLE_COUNT, volume.sampleCount.value);
-            m_blurMaterial.SetFloat(PROP_MASK_RADIUS, volume.maskRadius.value);
-            m_blurMaterial.SetFloat(PROP_MASK_CONTRAST, volume.maskContrast.value);
-            m_blurMaterial.SetFloat(PROP_DITHER_STRENGTH, volume.ditherStrength.value);
-            m_blurMaterial.SetVector(PROP_BLUR_CENTER, centerUV);
-
-            return true;
         }
 
         /// <summary>
@@ -312,21 +317,66 @@ public class RadialBlurFeature : ScriptableRendererFeature
         /// <param name="renderGraph">現在のRenderGraph。</param>
         /// <param name="sourceTexture">入力元のカメラ映像テクスチャ。</param>
         /// <param name="tempTexture">出力先の一時テクスチャ。</param>
-        private void RecordApplyBlurPass(RenderGraph renderGraph, TextureHandle sourceTexture, TextureHandle tempTexture)
+        /// <param name="volume">ラジアルブラーのVolumeコンポーネント。</param>
+        /// <param name="centerUV">ブラーの中心UV座標。</param>
+        /// <param name="effectiveBlurStrength">減衰適用後のブラー強度。</param>
+        private void RecordApplyBlurPass(
+            RenderGraph renderGraph,
+            TextureHandle sourceTexture,
+            TextureHandle tempTexture,
+            RadialBlurVolume volume,
+            Vector2 centerUV,
+            float effectiveBlurStrength)
         {
-            using (IRasterRenderGraphBuilder builder = renderGraph.AddRasterRenderPass<PassData>(APPLY_PASS_NAME, out PassData passData))
+            using (IRasterRenderGraphBuilder builder = renderGraph.AddRasterRenderPass<ApplyBlurPassData>(APPLY_PASS_NAME, out ApplyBlurPassData passData))
             {
+                // パス実行時に使用するデータをPassDataへ格納（マテリアル本体は書き換えない）
                 passData.m_sourceTexture = sourceTexture;
                 passData.m_material = m_blurMaterial;
+                passData.m_blurStrength = effectiveBlurStrength;
+                passData.m_sampleCount = volume.sampleCount.value;
+                passData.m_maskRadius = volume.maskRadius.value;
+                passData.m_maskContrast = volume.maskContrast.value;
+                passData.m_ditherStrength = volume.ditherStrength.value;
+                passData.m_blurCenter = centerUV;
 
                 builder.UseTexture(sourceTexture, AccessFlags.Read);
                 builder.SetRenderAttachment(tempTexture, 0);
 
-                builder.SetRenderFunc((PassData data, RasterGraphContext context) =>
+                builder.SetRenderFunc((ApplyBlurPassData data, RasterGraphContext context) =>
                 {
-                    Blitter.BlitTexture(context.cmd, data.m_sourceTexture, BLIT_SCALE_BIAS, data.m_material, SHADER_PASS_INDEX);
+                    ExecuteApplyBlurPass(data, context);
                 });
             }
+        }
+
+        /// <summary>
+        /// MaterialPropertyBlockを使用してブラー描画コマンドを発行します。
+        /// </summary>
+        /// <param name="data">ブラー適用パスのデータ。</param>
+        /// <param name="context">レンダーグラフのラスタコンテキスト。</param>
+        private static void ExecuteApplyBlurPass(ApplyBlurPassData data, RasterGraphContext context)
+        {
+            // MaterialPropertyBlockにパラメータを詰めることで.matアセットの書き換えを防ぐ
+            m_sPropertyBlock.Clear();
+            m_sPropertyBlock.SetTexture(PROP_BLIT_TEXTURE, data.m_sourceTexture);
+            m_sPropertyBlock.SetVector(PROP_BLIT_SCALE_BIAS, BLIT_SCALE_BIAS);
+            m_sPropertyBlock.SetFloat(PROP_BLUR_STRENGTH, data.m_blurStrength);
+            m_sPropertyBlock.SetInt(PROP_SAMPLE_COUNT, data.m_sampleCount);
+            m_sPropertyBlock.SetFloat(PROP_MASK_RADIUS, data.m_maskRadius);
+            m_sPropertyBlock.SetFloat(PROP_MASK_CONTRAST, data.m_maskContrast);
+            m_sPropertyBlock.SetFloat(PROP_DITHER_STRENGTH, data.m_ditherStrength);
+            m_sPropertyBlock.SetVector(PROP_BLUR_CENTER, data.m_blurCenter);
+
+            // フルスクリーン三角形を描画
+            context.cmd.DrawProcedural(
+                Matrix4x4.identity,
+                data.m_material,
+                SHADER_PASS_INDEX,
+                MeshTopology.Triangles,
+                FULLSCREEN_TRIANGLE_VERTEX_COUNT,
+                DRAW_INSTANCE_COUNT,
+                m_sPropertyBlock);
         }
 
         /// <summary>
@@ -337,14 +387,14 @@ public class RadialBlurFeature : ScriptableRendererFeature
         /// <param name="destinationTexture">出力先のカメラ映像テクスチャ。</param>
         private void RecordCopyBackPass(RenderGraph renderGraph, TextureHandle tempTexture, TextureHandle destinationTexture)
         {
-            using (IRasterRenderGraphBuilder builder = renderGraph.AddRasterRenderPass<PassData>(COPY_BACK_PASS_NAME, out PassData passData))
+            using (IRasterRenderGraphBuilder builder = renderGraph.AddRasterRenderPass<CopyBackPassData>(COPY_BACK_PASS_NAME, out CopyBackPassData passData))
             {
                 passData.m_sourceTexture = tempTexture;
 
                 builder.UseTexture(tempTexture, AccessFlags.Read);
                 builder.SetRenderAttachment(destinationTexture, 0);
 
-                builder.SetRenderFunc((PassData data, RasterGraphContext context) =>
+                builder.SetRenderFunc((CopyBackPassData data, RasterGraphContext context) =>
                 {
                     Blitter.BlitTexture(context.cmd, data.m_sourceTexture, BLIT_SCALE_BIAS, 0.0f, false);
                 });

@@ -12,6 +12,7 @@ public sealed class S2P2BossPhaseParameterProvider : BossPhaseParameterProvider
     /// <returns>フェーズパラメータ。参照不足時は空データ。</returns>
     public override BossPhaseParameters CreatePhaseParameters()
     {
+        // 必要な参照と処理条件を確認します。
         if (m_references == null) m_references = GetComponent<S2P2BossReferences>();
         if (m_references == null)
         {

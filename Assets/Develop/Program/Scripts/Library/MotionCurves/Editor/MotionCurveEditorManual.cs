@@ -9,6 +9,7 @@ namespace MotionCurves.EditorTools
         /// <summary>目的と操作、各項目の意味、注意事項をカード別に表示します。</summary>
         public static void Draw()
         {
+            // 現在の設定と操作用コントロールを描画します。
             EditorUi.Title("操作マニュアル", "アニメーションに合わせて、外部移動と回転の6軸を調整します。元のClip、Prefab、Sceneは変更しません。");
             EditorUi.ManualSection("基本操作 · 1〜6", Tone.BASIC,
                 "1. 新規データ、既存Asset、またはMaya読込タブから作業コピーを用意します。",
