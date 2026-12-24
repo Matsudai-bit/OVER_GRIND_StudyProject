@@ -48,9 +48,27 @@ public sealed class GroundShockwave : MonoBehaviour
     /// <returns>true：波Prefabとパラメータが有効です。false：設定不備があります。</returns>
     public bool TryValidate(out string error)
     {
-        error = "GroundShockwave Parametersが未設定、またはRootスケールが1ではありません。";
-        return m_parameters != null && transform.localScale == Vector3.one &&
-            (m_visual == null || (m_visual != transform && m_visual.IsChildOf(transform))) && m_parameters.TryValidate(out error);
+        // Prefabの必須参照と形状の基準姿勢を個別に検証します。
+        if (m_parameters == null)
+        {
+            error = "GroundShockwave Parametersが未設定です。";
+            return false;
+        }
+
+        if (transform.localScale != Vector3.one)
+        {
+            error = $"GroundShockwave RootのLocal Scaleが(1, 1, 1)ではありません: {transform.localScale}";
+            return false;
+        }
+
+        if (m_visual != null && (m_visual == transform || !m_visual.IsChildOf(transform)))
+        {
+            error = $"GroundShockwave VisualはRootとは異なる子Transformを指定してください: {m_visual.name}";
+            return false;
+        }
+
+        // 独立した設定Assetの形状・攻撃条件を確認します。
+        return m_parameters.TryValidate(out error);
     }
 
     /// <summary>独立オブジェクトとして判定を生成し、拡大を開始します。</summary>

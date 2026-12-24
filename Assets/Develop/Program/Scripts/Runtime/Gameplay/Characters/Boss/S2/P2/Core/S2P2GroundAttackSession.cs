@@ -58,7 +58,11 @@ public sealed class S2P2GroundAttackSession
     /// <summary>区間終了時にイベント漏れによる攻撃判定の残留を防止します。</summary>
     public void CloseSegment()
     {
-        foreach (var id in m_enabled) m_owner.AttackHitboxRegistry?.DisableHitboxes(id);
+        foreach (var id in m_enabled)
+        {
+            m_owner.AttackHitboxRegistry?.DisableHitboxes(id);
+            S2P2GroundActionLog.Detail(m_owner, S2P2GroundDiagnosticCategory.ATTACK_EVENT, "Attack", $"区間終了でHitbox解除: {id}");
+        }
         m_enabled.Clear();
     }
 
@@ -87,8 +91,15 @@ public sealed class S2P2GroundAttackSession
                     $"NormalizedTime={evt.animatorStateInfo.normalizedTime:F3}, 実行状態={m_owner.GetStateExecutionStatus()}");
             }
 
+            if (S2P2GroundActionLog.IsDetailEnabled(m_owner, S2P2GroundDiagnosticCategory.ATTACK_EVENT))
+                S2P2GroundActionLog.Detail(m_owner, S2P2GroundDiagnosticCategory.ATTACK_EVENT, "Attack",
+                $"受付対象外: Event={evt != null}, FromAnimator={evt != null && evt.isFiredByAnimator}, " +
+                $"MotionAccepted={evt != null && evt.isFiredByAnimator && m_runner.AcceptsEvent(evt.animatorStateInfo)}, Status={m_owner.GetStateExecutionStatus()}");
             return;
         }
+
+        S2P2GroundActionLog.Detail(m_owner, S2P2GroundDiagnosticCategory.ATTACK_EVENT, "Attack",
+            $"受付成功: Type={evt.intParameter}, Enable={enable}, StateHash={evt.animatorStateInfo.fullPathHash}");
 
         // 許可されている攻撃種類を共通の攻撃識別子へ解決します。
         var type = (S2P2BossAttackType)evt.intParameter;
@@ -103,12 +114,19 @@ public sealed class S2P2GroundAttackSession
         // このセッションが所有した判定だけを無効化します。
         if (!enable)
         {
-            if (m_enabled.Remove(id)) m_owner.AttackHitboxRegistry.DisableHitboxes(id);
+            bool removed = m_enabled.Remove(id);
+            if (removed) m_owner.AttackHitboxRegistry.DisableHitboxes(id);
+            S2P2GroundActionLog.Detail(m_owner, S2P2GroundDiagnosticCategory.ATTACK_EVENT, "Attack",
+                $"Hitbox無効化要求: Type={type}, Owned={removed}");
             return;
         }
 
         // 多重有効化を防ぎ、共通の攻撃設定に従って判定を有効にします。
-        if (m_enabled.Contains(id)) return;
+        if (m_enabled.Contains(id))
+        {
+            S2P2GroundActionLog.Detail(m_owner, S2P2GroundDiagnosticCategory.ATTACK_EVENT, "Attack", $"重複Startを無視: {type}");
+            return;
+        }
         if (!m_owner.TryEnableAttackHitboxes(id))
         {
             Debug.LogError($"[S2P2 Ground] 攻撃設定・ダメージ設定を確認してください: {type}", m_owner);

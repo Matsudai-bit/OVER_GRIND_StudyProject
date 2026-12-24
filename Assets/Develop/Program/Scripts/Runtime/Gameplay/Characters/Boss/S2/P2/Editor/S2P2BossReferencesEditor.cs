@@ -58,6 +58,13 @@ public sealed class S2P2BossReferencesEditor : Editor
         DrawSlots("m_wallSlots", "壁地点 (後続工程)", WALL_FIELDS, WALL_LABELS,
             SLOT_LABELS, Tone.DETAIL, ref m_wallOpen, false);
 
+        // 踏みつけは両脚が選ばれるため、発生地点を必須として表示します。
+        using (EditorUi.Card("踏みつけ波発生地点 · 必須", Tone.REFERENCE))
+        {
+            DrawReference("m_stompWaveOriginFL", "左前踏みつけ波（FL）", true);
+            DrawReference("m_stompWaveOriginFR", "右前踏みつけ波（FR）", true);
+        }
+
         // 「ステージ固定地点 · 後続工程」の設定項目を描画します。
         using (EditorUi.Card("ステージ固定地点 · 後続工程", Tone.REFERENCE))
         {
@@ -82,8 +89,6 @@ public sealed class S2P2BossReferencesEditor : Editor
                 DrawReference("m_childSpiderLaunchOrigin", "子蜘蛛射出口", false);
                 DrawReference("m_fangImpactPoint", "挟角先端", false);
                 DrawReference("m_downFxOrigin", "ダウン演出位置", false);
-                DrawReference("m_stompWaveOriginFL", "左前踏みつけ波", false);
-                DrawReference("m_stompWaveOriginFR", "右前踏みつけ波", false);
             }
         }
         serializedObject.ApplyModifiedProperties();

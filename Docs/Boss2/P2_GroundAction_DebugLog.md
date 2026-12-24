@@ -2,22 +2,33 @@
 
 対象：Unity 6000.3.17f1 / Stage2_Boss2_CodingConvention_Refactor
 
-Idle → 旋回 → 接近 → 踏みつけの各StateとAnimator区間を、Consoleの時系列で調査するための機能です。移動・攻撃・割り込みの条件やAnimator配線は変更していません。
+Idle → 旋回 → 接近 → 踏みつけの各StateとAnimator区間を、Consoleまたは直近実行のファイルで調査するための機能です。移動・攻撃・割り込みの条件やAnimator配線は変更していません。
 
 ## 1. 設定と確認方法
 
 1. 使用中の `S2P2BossGroundParameters` を選択します。
-2. 「共通」タブ →「地上行動ログ」→「状態・中止理由を表示」をONにします（初期値ON）。
-3. Unity Consoleの検索欄に `S2P2 GroundTrace` と入力し、Log / Warningを両方表示します。
+2. 「共通」タブ →「地上行動ログ」で必要な診断と出力先を設定します（初期値は全診断・Console・記録ON）。
+3. Console出力をONにした場合、Unity Consoleの検索欄に `S2P2 GroundTrace` と入力し、Log / Warningを両方表示します。
 4. CollapseをOFFにしてPlay Modeで問題を再現します。Frame番号が同じ場合も出力順で追跡してください。
 5. 失敗した試行の開始から最初の警告、Graphの最終結果までを確認します。
 
 ログ形式：`[S2P2 GroundTrace] [ボス名#InstanceID] [Frame=番号] [出力元] 内容`。
 通常の進行はLog、失敗・中止・要求拒否はWarningです。設定参照が未取得で診断ON/OFFを確認できない場合はログを表示します。通常Buildでは追加ログ呼び出しが除外され、既存エラー・警告（詳細化したNavMesh理由を含む）は残ります。
 
+### 設定項目
+
+| 項目 | 内容 |
+| --- | --- |
+| 診断機能を有効にする | 追加のGroundTrace診断のマスター。OFFでは詳細診断と基本ログの出力・記録を停止します。 |
+| Consoleへ出力 | ONでUnity Consoleに表示。OFFでも記録は独立して行えます。 |
+| 直近の実行ログを記録 | ONで最新Play Modeの診断をメモリに保持。OFFでは該当ボスの診断を記録しません。 |
+| 詳細診断カテゴリ | Animator / Idle / Footprint / Motion / Attack Event / Shockwave / Settings を複数選択できます。基本の行動ログは別枠です。 |
+
+既存の必須エラー・警告はマスターOFFでもConsoleに残ります。設定が未取得の場合も基本診断はConsoleに残ります。複数ボスがあるシーンでは、記録ONのP2参照が存在する場合に限り、既存の関連警告・エラーも補完して保存します。予測線は従来の専用設定で別管理します。
+
 ### 直前の実行をファイルで出力する
 
-1. 「共通」タブ →「地上行動ログ」→「状態・中止理由を表示」をONのままにします。
+1. 「共通」タブ →「地上行動ログ」→「診断機能を有効にする」と「直近の実行ログを記録」をONにします。Console出力はOFFでも記録できます。
 2. Play Modeで踏みつけが発生しない問題を再現し、**Play Modeを停止**します。
 3. 同じ欄の「直前のログを出力 (.txt)」を押します。
 4. 保存先を選択し、生成された `S2P2_GroundTrace_*.txt` を共有してください。
@@ -44,7 +55,19 @@ Idle → 旋回 → 接近 → 踏みつけの各StateとAnimator区間を、Con
 | Motion | Trigger、ActionPhase、期待State/Tag、実Clip名（先頭Clip）、Stateハッシュ、正規化時刻、Loop Time、物理終端差、安全性NGの予測姿勢と経路の失敗箇所 |
 | Attack | 攻撃設定不足、イベント受付対象外、Hitbox有効化結果 |
 
-状態・監視結果が変わった時点と区間末端のみ記録します。毎Updateの距離や時刻を連続表示する機能ではありません。Graph選択等が再実行される場合は、試行ごとにログが出ます。Stateの「完了条件成立」と「停止処理」は成功確定ではありません。最終結果はCoordinatorのチケット状態とGraph/Stompの結果を参照してください。
+追加の詳細診断（カテゴリで選択）：
+
+| カテゴリ | 記録内容 |
+| --- | --- |
+| Animator | Trigger発行・解除の理由、ActionPhase設定、現在／次StateのHash・Tag・正規化時刻、TransitionHash・AnyState・Blend時刻・Duration、再生速度等 |
+| Idle | Idle Triggerの発行・不要・解除、実Stateの一致状態、タイマー完了時のAnimator |
+| Footprint | 占有範囲NGの頂点番号・ワールド座標・NavMesh投影位置・水平誤差と許容値、AgentType・AreaMask |
+| Motion | 待機が長引く理由（実時間1秒間隔）、Watchdog、FixedTickの終端姿勢提出、区間停止時の状態 |
+| Attack Event | 受信有無、購読の有無、StateHash、受付条件、Hitboxの有効化・解除・重複抑制 |
+| Shockwave | 波Prefabの検証結果、選択された脚の発生地点、波生成結果、重複着地イベントの無視 |
+| Settings | Play開始または対象シーンロード時に実参照・監視レイヤーのControllerのState名/Hash/Tag・全Transition・条件・HasExitTime・Duration・Override・必要Trigger/Stateの不足を記録 |
+
+基本的には状態・監視結果が変わった時点と区間末端のみ記録します。毎Updateの距離や時刻を連続表示する機能ではありません。Graph選択等が再実行される場合は、試行ごとにログが出ます。Stateの「完了条件成立」と「停止処理」は成功確定ではありません。最終結果はCoordinatorのチケット状態とGraph/Stompの結果を参照してください。
 
 ## 3. 調査例
 
@@ -69,7 +92,15 @@ Idle → 旋回 → 接近 → 踏みつけの各StateとAnimator区間を、Con
 | State要求拒否・キャンセル | CoordinatorのAvailable・Pending・Active・各制御状態、割り込み内容 |
 | 着地イベント未受信 | Attackの受付対象外ログ、実Clip、EventのintParameter、AttackIdentifier |
 
-NavMeshの占有範囲検証で失敗した場合、既存のBossNavigationの結果は真偽値なので失敗姿勢までは特定できますが、どの頂点が範囲外かまでは特定できません。頂点間経路検証の失敗時はCorner番号とNavMesh投影・Raycastの情報を表示します。
+FootprintカテゴリをONにすると、占有範囲検証で最初に失敗したCorner番号と投影情報が出ます。判定式・許容値・NavMesh検索条件そのものは変更しません。頂点間経路検証の既存ログも残ります。
+
+### Animator Controllerの確認
+
+Settingsには監視レイヤー内の各StateのフルパスとHash、それぞれの遷移元・先、条件が記録されます。実行時のCurrentHash / NextHashと照合してください。AnyStateがないこと自体は不具合ではありません。通常のState間遷移で必要Trigger・ActionPhase条件が到達可能なら動作できます。条件なしの遷移やHas Exit TimeがONの遷移は自動遷移の候補として精査してください。実行時TransitionHashの完全な名称照合や到達可能性の証明は行いません。
+
+### 踏みつけ衝撃波の確認
+
+P2 References Inspectorの「踏みつけ波発生地点 · 必須」にFL・FRの両方を登録します。Ground Referencesまたは波Prefab InspectorでParameters未設定、Root Scale、Visual子Transform、形状・攻撃設定の最初の失敗理由を確認できます。
 
 ## 4. Play Mode確認項目
 
@@ -79,7 +110,10 @@ NavMeshの占有範囲検証で失敗した場合、既存のBossNavigationの�
 - NavMesh：予測失敗時のSample番号と姿勢を予測線と照合できる。
 - 割り込み：弱点のけ反り、外部強制Idle、PhaseRoot無効化で要求キャンセル理由が出る。
 - イベント：着地未受信、Hitbox設定不備、波の初期化失敗が区別できる。
-- ログOFF：追加のGroundTraceは抑制され、既存のエラー・警告は残る。
+- 診断OFF：追加のGroundTraceは抑制され、既存のエラー・警告は残る。
+- Console OFF / 記録ON：ConsoleにGroundTraceを表示せず、保存ファイルには記録する。
+- Console ON / 記録OFF：Consoleには出るが直近ファイルには該当診断が残らない。
+- カテゴリOFF：他の診断は保持し、該当カテゴリの追加詳細のみ抑制する。
 
 - ファイル出力：Playを停止してInspectorから保存し、内容とスタックトレースを確認する。
 - 最新実行のみ：2回Playして2回目のログだけが出力されることを確認する。

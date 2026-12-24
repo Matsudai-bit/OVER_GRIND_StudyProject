@@ -93,9 +93,17 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         // ログは通常の進行と失敗理由を区別し、Consoleから絞り込めるようにします。
         using (EditorUi.Card("地上行動ログ", Tone.DETAIL))
         {
-            EditorUi.Property(serializedObject, "m_showGroundActionLog", "状態・中止理由を表示");
-            EditorUi.Note("Consoleで S2P2 GroundTrace を検索。状態変更・判定結果のみ表示し、毎フレームは出力しません。");
-            EditorUi.Note("通常ログ：開始・区間完了・成功。警告：中止・要求拒否・失敗。通常Buildでは追加ログを出力しません。");
+            EditorUi.Property(serializedObject, "m_enableGroundDiagnostics", "診断機能を有効にする");
+            bool enabled = serializedObject.FindProperty("m_enableGroundDiagnostics").boolValue;
+            using (new EditorGUI.DisabledScope(!enabled))
+            {
+                EditorUi.Property(serializedObject, "m_showGroundActionLog", "Consoleへ出力");
+                EditorUi.Property(serializedObject, "m_recordGroundActionLog", "直近の実行ログを記録");
+                EditorUi.Property(serializedObject, "m_diagnosticCategories", "詳細診断カテゴリ");
+            }
+
+            EditorUi.Note("Consoleと記録は独立します。通常の状態変化に加えて、カテゴリで詳細診断を選択できます。");
+            EditorUi.Note("通常Buildでは追加診断を実行しません。既存の必須エラー・安全検証は診断OFFでも維持されます。");
 
             DrawLatestLogExport();
         }
@@ -109,7 +117,7 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         bool canExport = !isPlaying && S2P2GroundLogRecorder.HasCompletedRun;
         if (isPlaying)
         {
-            EditorUi.Status("記録中：Play Mode停止後に出力できます。", Tone.REFERENCE);
+            EditorUi.Status("Play Mode中：記録ONの対象を保持します。停止後に出力できます。", Tone.REFERENCE);
         }
         else if (canExport)
         {
@@ -337,7 +345,7 @@ public sealed class S2P2BossGroundParameterEditor : Editor
             "全区間のLoop TimeをOFFにし、区間遷移はActionAdvanceとPhaseを条件にします。Has Exit TimeはOFF（末端はコードで待機）。",
             "MotionCurveEditorからフレーム/秒単位で編集・プレビューしたAssetを登録します。");
         EditorUi.ManualSection("ログのファイル出力", Tone.REFERENCE,
-            "共通タブで地上行動ログをONにし、Play Modeで問題を再現します。",
+            "共通タブで診断機能と直近の実行ログ記録をONにし、Play Modeで問題を再現します。Console出力は必要な場合だけONにできます。",
             "Play Mode停止後、直前のログを出力ボタンから保存先を選びます。自動保存は行いません。",
             "次回のPlay開始で前回分は破棄されます。必要なログは先に保存してください。");
         EditorUi.ManualSection("調整時の注意", Tone.WARNING,

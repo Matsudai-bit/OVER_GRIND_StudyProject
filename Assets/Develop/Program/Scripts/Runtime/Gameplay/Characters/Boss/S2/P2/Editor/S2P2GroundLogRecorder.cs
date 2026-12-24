@@ -50,6 +50,8 @@ internal static class S2P2GroundLogRecorder
 
         // ログ受信はメインスレッドのイベントを使用します。
         Application.logMessageReceived += OnLogReceived;
+        S2P2GroundActionLog.Recorded += OnDiagnosticReceived;
+        SceneManager.sceneLoaded += OnSceneLoaded;
         EditorApplication.playModeStateChanged += OnPlayModeChanged;
         AssemblyReloadEvents.beforeAssemblyReload += SaveSession;
     }
@@ -63,10 +65,11 @@ internal static class S2P2GroundLogRecorder
         {
             BeginRun();
         }
-        else if (change == PlayModeStateChange.EnteredPlayMode && !m_isCapturing)
+        else if (change == PlayModeStateChange.EnteredPlayMode)
         {
-            // 記録クラスがPlay途中で初期化された場合の予備経路です。
-            BeginRun();
+            // 実行中の実際の参照とAnimator構成を一度記録します。
+            if (!m_isCapturing) BeginRun();
+            S2P2GroundSettingsSnapshotEditor.Capture();
         }
         else if (change == PlayModeStateChange.EnteredEditMode && m_isCapturing)
         {
@@ -81,6 +84,7 @@ internal static class S2P2GroundLogRecorder
     private static void BeginRun()
     {
         // 実行単位でバッファとメタデータを初期化します。
+        S2P2GroundSettingsSnapshotEditor.Reset();
         m_entries.Clear();
         m_bufferCharacters = 0;
         m_droppedEntries = 0;
@@ -104,6 +108,18 @@ internal static class S2P2GroundLogRecorder
     {
         // Play Mode以外のログと関係のないログは保存しません。
         if (!m_isCapturing || !IsRelevantLog(message, stackTrace, type)) return;
+        if (!S2P2GroundSettingsSnapshotEditor.HasRecordingTarget()) return;
+
+        OnDiagnosticReceived(message, stackTrace, type);
+    }
+
+    /// <summary>Console設定に依存せず、記録対象の診断を保持します。</summary>
+    /// <param name="message">ログ本文。</param>
+    /// <param name="stackTrace">スタックトレース。</param>
+    /// <param name="type">ログ種別。</param>
+    private static void OnDiagnosticReceived(string message, string stackTrace, LogType type)
+    {
+        if (!m_isCapturing) return;
 
         // 元のメッセージ・時刻・重要度を保持し、警告以上は呼び出し元も記録します。
         string entry = $"[{DateTimeOffset.Now:HH:mm:ss.fff}] [{type}] {message}";
@@ -124,8 +140,14 @@ internal static class S2P2GroundLogRecorder
     /// <returns>true：P2関連ログです。false：対象外です。</returns>
     private static bool IsRelevantLog(string message, string stackTrace, LogType type)
     {
-        // GroundTraceおよび既存のS2P2ログを対象にします。
-        if (!string.IsNullOrEmpty(message) && message.StartsWith("[S2P2", StringComparison.Ordinal))
+        // 明示的な診断は専用イベントで記録するため、Consoleからは重複記録しません。
+        if (!string.IsNullOrEmpty(message) && message.StartsWith(S2P2GroundActionLog.PREFIX, StringComparison.Ordinal))
+            return false;
+
+        // 診断以外の既存の警告・エラーを補完します。
+        if (type == LogType.Log) return false;
+        if (!string.IsNullOrEmpty(message) && (message.StartsWith("[S2P2", StringComparison.Ordinal) ||
+            message.StartsWith("[GroundShockwave]", StringComparison.Ordinal)))
             return true;
 
         // 共通基盤がタグなしで出力した関連エラーや例外も取り込みます。
@@ -133,6 +155,15 @@ internal static class S2P2GroundLogRecorder
 
         return stackTrace.Contains("S2P2") || stackTrace.Contains("BossActionStateBase") ||
             stackTrace.Contains("BossController") || stackTrace.Contains("MotionCurves");
+    }
+
+    /// <summary>Play中に追加でロードされたシーンの設定を記録します。</summary>
+    /// <param name="scene">ロードされたシーン。</param>
+    /// <param name="mode">シーンロード方式。</param>
+    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        if (m_isCapturing && EditorApplication.isPlaying)
+            S2P2GroundSettingsSnapshotEditor.Capture(scene);
     }
 
     /// <summary>バッファへ1件追加し、上限を超えた古いログを省略します。</summary>
@@ -164,12 +195,12 @@ internal static class S2P2GroundLogRecorder
         report.AppendLine($"開始シーン: {m_scene}");
         report.AppendLine($"保持件数: {m_entries.Count}");
         report.AppendLine($"省略件数: {m_droppedEntries}");
-        report.AppendLine("対象: S2P2関連ログおよびボス・MotionCurves関連の警告／エラー");
+        report.AppendLine("対象: 有効なP2診断の直接記録（Consoleとは独立）および関連警告／エラー");
         report.AppendLine();
 
         // ConsoleのCollapseやClearとは独立して、記録順に出力します。
         if (m_entries.Count == 0)
-            report.AppendLine("対象ログなし。GroundParametersのログ設定とPhase2の実行状況を確認してください。");
+            report.AppendLine("対象ログなし。GroundParametersの診断有効・実行ログ記録の設定とPhase2の実行状況を確認してください。");
 
         foreach (string entry in m_entries)
         {

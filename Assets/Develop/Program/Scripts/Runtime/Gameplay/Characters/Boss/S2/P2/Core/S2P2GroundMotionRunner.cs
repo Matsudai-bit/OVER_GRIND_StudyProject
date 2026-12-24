@@ -31,6 +31,9 @@ public sealed class S2P2GroundMotionRunner
     private const float MIN_PATH_DISTANCE_SQUARED = 0.000001f;
     // 区間再生開始からの経過秒数。
     private float m_elapsed;
+    // 待機診断の最短間隔（実時間）。
+    private const float WAIT_TRACE_INTERVAL = 1f;
+    private float m_nextWaitingTrace;
     // 現在区間にMotionCurveが設定されているか。
     private bool m_hasCurve;
     // 区間完了時の目標物理姿勢。
@@ -210,9 +213,20 @@ public sealed class S2P2GroundMotionRunner
         m_animator.SetInteger(m_parameters.PhaseParameter, (int)phase);
         m_animator.speed = segment.Speed * speed;
         m_elapsed = 0f;
+        m_nextWaitingTrace = Time.realtimeSinceStartup + WAIT_TRACE_INTERVAL;
         Failed = false;
         IsCompleted = false;
-        if (!m_animation.TryBegin(m_animator, m_layer, trigger, segment.StateIdentifier, out error))
+        // 通知先は要求ごとに固定し、前区間のCancelを新規区間と混同しないようにします。
+        System.Action<string> diagnostic = null;
+        if (S2P2GroundActionLog.IsDetailEnabled(m_parameters, S2P2GroundDiagnosticCategory.ANIMATOR))
+        {
+            string identifier = segment.StateIdentifier;
+            diagnostic = message => S2P2GroundActionLog.Detail(m_owner, S2P2GroundDiagnosticCategory.ANIMATOR,
+                "Animator", $"Motion Phase={phase}, State/Tag={identifier}, {message}");
+            diagnostic($"SetInteger({m_parameters.PhaseParameter}, {(int)phase})");
+        }
+
+        if (!m_animation.TryBegin(m_animator, m_layer, trigger, segment.StateIdentifier, out error, diagnostic))
         {
             Fail(error);
             return false;
@@ -256,7 +270,11 @@ public sealed class S2P2GroundMotionRunner
             m_traceLastStatus = status;
         }
 
-        if (status == AnimatorTriggerPlayback.Status.WAITING) return;
+        if (status == AnimatorTriggerPlayback.Status.WAITING)
+        {
+            TraceWaiting("Animator開始待ち");
+            return;
+        }
 
         // 移動カーブはTrigger発行時刻ではなく、対象Stateの実再生時刻に同期させます。
         if (m_hasCurve && m_playback.SampleNormalizedTime(normalizedTime) == MotionCurvePlaybackStatus.STATE_LOST)
@@ -273,6 +291,7 @@ public sealed class S2P2GroundMotionRunner
 
         if (IsCompleted)
             S2P2GroundActionLog.Info(m_owner, "Motion", $"区間完了: {GetAnimatorDetail()}, {GetPoseDetail()}");
+        else TraceWaiting("物理終端待ち");
     }
 
     /// <summary>物理フレームで最新の曲線姿勢を適用します。</summary>
@@ -298,13 +317,21 @@ public sealed class S2P2GroundMotionRunner
         // 位置と回転を同一物理ステップで適用し、適用済みとして通知します。
         m_owner.Motor.MovePosition(pose.position);
         m_owner.Motor.MoveRotation(pose.rotation);
+        bool previouslySubmitted = m_playback.IsEndPoseSubmitted;
         m_playback.MarkPoseSubmitted();
+        if (!previouslySubmitted && m_playback.IsEndPoseSubmitted)
+            S2P2GroundActionLog.Detail(m_owner, S2P2GroundDiagnosticCategory.MOTION, "Motion",
+                $"FixedTick 終端姿勢提出: {GetPoseDetail()}");
     }
 
     /// <summary>割り込み時は終端へ飛ばさず、現在姿勢を維持します。</summary>
     public void Stop()
     {
         // カーブと未消費のTriggerを中断し、保存したAnimator速度へ戻します。
+        if (m_initialized)
+            S2P2GroundActionLog.Detail(m_owner, S2P2GroundDiagnosticCategory.MOTION, "Motion",
+                $"Stop: Completed={IsCompleted}, Failed={Failed}, {GetAnimatorDetail()}, {GetPoseDetail()}");
+
         m_animation.Cancel();
         m_playback.Cancel();
         if (m_animator != null && m_initialized) m_animator.speed = m_savedSpeed;
@@ -370,11 +397,17 @@ public sealed class S2P2GroundMotionRunner
     private bool TryValidatePose(Pose from, Pose to, out string reason)
     {
         // まず元の占有範囲検証を実施し、失敗時の参照不足と範囲NGを区別します。
-        if (!IsSafe(to))
+        if (m_refs == null || m_refs.NavMeshSurface == null || m_refs.NavMeshFootprint == null || m_owner.Navigation == null)
         {
-            reason = m_refs == null || m_refs.NavMeshSurface == null || m_refs.NavMeshFootprint == null || m_owner.Navigation == null
-                ? "NavMeshSurface / Footprint / BossNavigation / PhaseReferences の参照不足"
-                : "指定姿勢のFootprint底面がNavMesh上の許容範囲を満たさない";
+            reason = "NavMeshSurface / Footprint / BossNavigation / PhaseReferences の参照不足";
+            return false;
+        }
+
+        bool details = S2P2GroundActionLog.IsDetailEnabled(m_parameters, S2P2GroundDiagnosticCategory.FOOTPRINT);
+        if (!m_owner.Navigation.IsFootprintInsideNavMesh(m_refs.NavMeshFootprint, m_body.transform,
+            to.position, to.rotation, out reason, details))
+        {
+            if (string.IsNullOrEmpty(reason)) reason = "指定姿勢のFootprint底面がNavMesh上の許容範囲を満たさない";
             return false;
         }
 
@@ -382,12 +415,17 @@ public sealed class S2P2GroundMotionRunner
         return CanTraverse(from, to, out reason);
     }
 
-    /// <summary>指定姿勢でNavMesh内にFootprintが収まるか確認します。</summary>
-    /// <param name="pose">検証するワールド姿勢。</param>
-    /// <returns>true：指定姿勢でFootprintの安全条件を満たします。false：条件を満たさないか参照が不足しています。</returns>
-    private bool IsSafe(Pose pose) => m_refs != null && m_refs.NavMeshSurface != null &&
-        m_owner.Navigation != null && m_owner.Navigation.IsFootprintInsideNavMesh(
-            m_refs.NavMeshFootprint, m_body.transform, pose.position, pose.rotation);
+    /// <summary>待機状態が長引く場合に一定間隔で診断します。</summary>
+    /// <param name="reason">現在の待機理由。</param>
+    private void TraceWaiting(string reason)
+    {
+        if (!S2P2GroundActionLog.IsDetailEnabled(m_parameters, S2P2GroundDiagnosticCategory.MOTION) ||
+            Time.realtimeSinceStartup < m_nextWaitingTrace) return;
+
+        m_nextWaitingTrace = Time.realtimeSinceStartup + WAIT_TRACE_INTERVAL;
+        S2P2GroundActionLog.Detail(m_owner, S2P2GroundDiagnosticCategory.MOTION, "Motion",
+            $"{reason}: Watchdog={m_elapsed:F2}/{m_parameters.SegmentWatchdog:F2}s, TimeScale={Time.timeScale:F2}, {GetAnimatorDetail()}, {GetPoseDetail()}");
+    }
 
     /// <summary>予測姿勢間の各底面頂点がNavMeshの穴・境界を横切らないか確認します。</summary>
     /// <param name="from">移動前のワールド姿勢。</param>
@@ -461,6 +499,8 @@ public sealed class S2P2GroundMotionRunner
             var next = m_animator.GetNextAnimatorStateInfo(m_layer);
             var nextClips = m_animator.GetNextAnimatorClipInfo(m_layer);
             string nextClip = nextClips.Length > 0 && nextClips[0].clip != null ? nextClips[0].clip.name : "-";
+            var transition = m_animator.GetAnimatorTransitionInfo(m_layer);
+            detail += $", TransitionHash={transition.fullPathHash}, AnyState={transition.anyState}, BlendTime={transition.normalizedTime:F3}, Duration={transition.duration:F3}";
             detail += $", NextHash={next.fullPathHash}, NextClip={nextClip}, NextTime={next.normalizedTime:F3}, NextLoop={next.loop}";
         }
 

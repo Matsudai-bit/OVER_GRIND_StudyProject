@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using System;
+using UnityEngine;
 
 namespace MotionCurves
 {
@@ -43,6 +44,12 @@ namespace MotionCurves
         private int m_observedHash;
         // 前回観測した時刻。
         private float m_lastTime;
+        // 任意の診断通知先と最後に観測した遷移。
+        private Action<string> m_diagnostic;
+        private int m_lastTransitionHash;
+        private int m_lastCurrentHash;
+        private int m_lastNextHash;
+        private bool m_wasTransitioning;
 
         /// <summary>Animatorに指定型のパラメータがあるか検証します。</summary>
         /// <param name="animator">対象Animator。</param>
@@ -91,8 +98,9 @@ namespace MotionCurves
         /// <param name="trigger">開始または区間更新用Trigger。</param>
         /// <param name="identifier">再生されるStateの識別子。</param>
         /// <param name="error">要求できない理由。</param>
+        /// <param name="diagnostic">任意の診断通知先。</param>
         /// <returns>true：要求しました。false：Animatorまたは設定が不正です。</returns>
-        public bool TryBegin(Animator animator, int layer, string trigger, string identifier, out string error)
+        public bool TryBegin(Animator animator, int layer, string trigger, string identifier, out string error, Action<string> diagnostic = null)
         {
             Cancel();
 
@@ -121,10 +129,13 @@ namespace MotionCurves
             m_sourceMatches = MatchesState(source, identifier);
             m_sourceTime = source.normalizedTime;
             m_requestFrame = Time.frameCount;
+            m_diagnostic = diagnostic;
 
             // Animator Controller側の遷移を要求します。
             animator.ResetTrigger(trigger);
+            m_diagnostic?.Invoke($"ResetTrigger({trigger}) before request: {DescribeAnimator(animator, layer)}");
             animator.SetTrigger(trigger);
+            m_diagnostic?.Invoke($"SetTrigger({trigger}), Expected={identifier}, SourceMatches={m_sourceMatches}, SourceTime={m_sourceTime:F3}");
             error = string.Empty;
             return true;
         }
@@ -158,6 +169,7 @@ namespace MotionCurves
                 ? m_animator.GetNextAnimatorStateInfo(m_layer)
                 : m_animator.GetCurrentAnimatorStateInfo(m_layer);
             bool matches = MatchesState(state, m_identifier);
+            TraceTransition(inTransition);
 
             if (!m_entered)
             {
@@ -173,6 +185,7 @@ namespace MotionCurves
                 m_observedHash = state.fullPathHash;
                 m_lastTime = 0f;
                 m_animator.ResetTrigger(m_trigger);
+                m_diagnostic?.Invoke($"State開始確認 / ResetTrigger({m_trigger}): {DescribeAnimator(m_animator, m_layer)}");
             }
             else if (!matches || state.fullPathHash != m_observedHash)
             {
@@ -244,6 +257,52 @@ namespace MotionCurves
             return matches && (newTransition || !sourceMatches || time < sourceTime - TIME_EPSILON);
         }
 
+        /// <summary>Animatorの実状態と遷移情報を診断用に取得します。</summary>
+        /// <param name="animator">対象Animator。</param>
+        /// <param name="layer">監視レイヤー。</param>
+        /// <returns>現State・次State・遷移情報。</returns>
+        public static string DescribeAnimator(Animator animator, int layer)
+        {
+            if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null ||
+                layer < 0 || layer >= animator.layerCount) return "Animator監視不可";
+
+            // HashをEditor側で記録したStateの一覧と照合できます。
+            var current = animator.GetCurrentAnimatorStateInfo(layer);
+            string detail = $"Layer={layer}, CurrentHash={current.fullPathHash}, ShortHash={current.shortNameHash}, " +
+                $"TagHash={current.tagHash}, Time={current.normalizedTime:F3}, Loop={current.loop}, " +
+                $"Speed={animator.speed:F3}, UpdateMode={animator.updateMode}, Culling={animator.cullingMode}";
+            if (animator.IsInTransition(layer))
+            {
+                var next = animator.GetNextAnimatorStateInfo(layer);
+                var transition = animator.GetAnimatorTransitionInfo(layer);
+                detail += $", NextHash={next.fullPathHash}, NextTagHash={next.tagHash}, NextTime={next.normalizedTime:F3}, " +
+                    $"TransitionHash={transition.fullPathHash}, AnyState={transition.anyState}, " +
+                    $"TransitionTime={transition.normalizedTime:F3}, Duration={transition.duration:F3}";
+            }
+
+            return detail;
+        }
+
+        /// <summary>遷移の開始・終了・変更だけを通知します。</summary>
+        /// <param name="inTransition">遷移中か。</param>
+        private void TraceTransition(bool inTransition)
+        {
+            if (m_diagnostic == null) return;
+
+            int current = m_animator.GetCurrentAnimatorStateInfo(m_layer).fullPathHash;
+            int next = inTransition ? m_animator.GetNextAnimatorStateInfo(m_layer).fullPathHash : 0;
+            int hash = inTransition ? m_animator.GetAnimatorTransitionInfo(m_layer).fullPathHash : 0;
+            if (current == m_lastCurrentHash && next == m_lastNextHash &&
+                hash == m_lastTransitionHash && inTransition == m_wasTransitioning) return;
+
+            // 毎フレームではなく変化時だけに限定します。
+            m_lastCurrentHash = current;
+            m_lastNextHash = next;
+            m_lastTransitionHash = hash;
+            m_wasTransitioning = inTransition;
+            m_diagnostic.Invoke($"Animator遷移変化: {DescribeAnimator(m_animator, m_layer)}");
+        }
+
         /// <summary>自分が発行した未消費のTriggerと監視情報を解除します。</summary>
         public void Cancel()
         {
@@ -251,6 +310,7 @@ namespace MotionCurves
             if (m_animator != null && HasParameter(m_animator, m_trigger, AnimatorControllerParameterType.Trigger))
             {
                 m_animator.ResetTrigger(m_trigger);
+                m_diagnostic?.Invoke($"Cancel / ResetTrigger({m_trigger}): {DescribeAnimator(m_animator, m_layer)}");
             }
 
             // 再生の強制終了や姿勢の変更は呼び出し元に委ねます。
@@ -262,6 +322,11 @@ namespace MotionCurves
             m_entered = false;
             m_observedHash = 0;
             m_lastTime = 0f;
+            m_diagnostic = null;
+            m_lastTransitionHash = 0;
+            m_lastCurrentHash = 0;
+            m_lastNextHash = 0;
+            m_wasTransitioning = false;
         }
     }
 }
