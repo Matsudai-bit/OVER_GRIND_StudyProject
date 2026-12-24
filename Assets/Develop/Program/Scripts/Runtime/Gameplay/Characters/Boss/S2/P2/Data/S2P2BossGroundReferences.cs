@@ -45,6 +45,11 @@ public sealed class S2P2BossGroundReferences : MonoBehaviour
     /// <summary>未完了の踏みつけ波が残っているか。</summary>
     public bool HasActiveWave => m_activeWave != null && !m_activeWave.IsCompleted;
 
+#if UNITY_EDITOR
+    /// <summary>再生要求済み区間の物理目標位置。目標が存在しない場合はnull。</summary>
+    public Vector3? DebugMotionTarget { get; internal set; }
+#endif
+
     /// <summary>踏みつけ波の必須設定とフォールバック可能な表示不備を確認します。</summary>
     /// <param name="emitter">Phase共通のEffectEmitter。</param>
     /// <param name="error">攻撃の開始を妨げる必須設定の不備。</param>

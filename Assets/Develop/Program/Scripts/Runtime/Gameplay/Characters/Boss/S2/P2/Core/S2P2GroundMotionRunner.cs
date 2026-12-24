@@ -25,8 +25,10 @@ public sealed class S2P2GroundMotionRunner
     private float m_savedSpeed;
     // ランナー初期化済みか。
     private bool m_initialized;
-    // 既存BossNavigationの範囲検索と同様に、底面のNavMesh投影を行います。
-    private const float NAV_SAMPLE_DISTANCE = 2f;
+#if UNITY_EDITOR
+    // Scene View表示用の目標位置を公開する参照。
+    private S2P2BossGroundReferences m_debugGround;
+#endif
     // 経路検証を省略できる微小距離の二乗。
     private const float MIN_PATH_DISTANCE_SQUARED = 0.000001f;
     // 区間再生開始からの経過秒数。
@@ -89,6 +91,9 @@ public sealed class S2P2GroundMotionRunner
         // 終了時に元の速度へ戻せるように保存し、既存の水平移動を止めます。
         m_savedSpeed = m_animator.speed;
         m_initialized = true;
+#if UNITY_EDITOR
+        m_debugGround = m_refs.GetComponent<S2P2BossGroundReferences>();
+#endif
         owner.Motor.StopHorizontalMovement();
         return true;
     }
@@ -138,10 +143,11 @@ public sealed class S2P2GroundMotionRunner
                 segment.PositionExcursionScale, segment.RotationExcursionScale, (float)i / count);
             if (samples != null) samples[i + 1] = pose;
 
-            if (firstRejectedIndex < 0 && !TryValidatePose(previous, pose, out string rejection))
+            if (firstRejectedIndex < 0 && !TryValidatePose(previous, pose, out string rejection, out Vector3? rejectedPoint))
             {
                 error = $"移動・回転曲線上でFootprintがNavMesh外へ出ます。Sample={i}/{count}, " +
                     $"NormalizedTime={(float)i / count:F3}, Position={pose.position}, Rotation={pose.rotation.eulerAngles}, 理由={rejection}";
+                DrawRejectedPoint(rejectedPoint);
                 if (samples == null) return false;
 
                 firstRejectedIndex = i + 1;
@@ -168,6 +174,9 @@ public sealed class S2P2GroundMotionRunner
     /// <returns>true：クリップ再生要求とモーション準備に成功しました。false：再生できませんでした。</returns>
     public bool TryPlay(S2P2GroundMotionSegment segment, S2P2GroundAnimationPhase phase, Vector3 euler, float speed = 1f, bool requireCurve = true)
     {
+#if UNITY_EDITOR
+        if (m_debugGround != null) m_debugGround.DebugMotionTarget = null;
+#endif
         // 試行単位で監視情報を初期化し、要求内容を記録します。
         m_tracePhase = phase;
         m_traceIdentifier = segment?.StateIdentifier;
@@ -231,6 +240,10 @@ public sealed class S2P2GroundMotionRunner
             Fail(error);
             return false;
         }
+
+#if UNITY_EDITOR
+        if (m_debugGround != null && m_hasCurve) m_debugGround.DebugMotionTarget = m_endPose.position;
+#endif
 
         S2P2GroundActionLog.Info(m_owner, "Motion",
             $"Trigger発行: {trigger}, ActionPhase={phase}, 開始座標={start.position}, 目標座標={m_endPose.position}, " +
@@ -301,9 +314,10 @@ public sealed class S2P2GroundMotionRunner
         if (Failed || IsCompleted || !m_hasCurve || !m_playback.TryGetPendingPose(out Pose pose)) return;
 
         // 再生中も地形の安全条件を再検証します。
-        if (!TryValidatePose(new Pose(m_body.position, m_body.rotation), pose, out string rejection))
+        if (!TryValidatePose(new Pose(m_body.position, m_body.rotation), pose, out string rejection, out Vector3? rejectedPoint))
         {
             // 事前予測が通過しても、再生中に拒否された物理姿勢を別途表示します。
+            DrawRejectedPoint(rejectedPoint);
             if (CanDrawPrediction())
             {
                 DrawPrediction(new[] { new Pose(m_body.position, m_body.rotation), pose }, 1);
@@ -336,6 +350,10 @@ public sealed class S2P2GroundMotionRunner
         m_playback.Cancel();
         if (m_animator != null && m_initialized) m_animator.speed = m_savedSpeed;
         m_initialized = false;
+#if UNITY_EDITOR
+        if (m_debugGround != null) m_debugGround.DebugMotionTarget = null;
+        m_debugGround = null;
+#endif
 
         // 残留移動を停止します。
         m_owner?.Motor?.StopHorizontalMovement();
@@ -389,13 +407,27 @@ public sealed class S2P2GroundMotionRunner
         DrawPrediction(new[] { start, end }, 1);
     }
 
-    /// <summary>元の安全検証順序を維持し、拒否理由を取得します。</summary>
+    /// <summary>経路検証で拒否された実地点を予測線と独立して表示します。</summary>
+    /// <param name="point">拒否地点。特定できない場合はnull。</param>
+    private void DrawRejectedPoint(Vector3? point)
+    {
+        if ((Application.isEditor || Debug.isDebugBuild) && m_parameters != null &&
+            m_parameters.ShowRejectedPoint && point.HasValue)
+        {
+            S2P2GroundPredictionDebug.DrawRejectedPoint(point.Value,
+                m_parameters.FootprintTolerance, m_parameters.PredictionDisplaySeconds);
+        }
+    }
+
+    /// <summary>元の検証順序を維持し、拒否理由と地点を取得します。</summary>
     /// <param name="from">移動前の姿勢。</param>
     /// <param name="to">検証対象の姿勢。</param>
     /// <param name="reason">最初に失敗した検証の内容。</param>
+    /// <param name="rejectedPoint">最初に失敗した頂点または経路衝突地点。</param>
     /// <returns>true：安全条件を満たします。false：姿勢または経路が不正です。</returns>
-    private bool TryValidatePose(Pose from, Pose to, out string reason)
+    private bool TryValidatePose(Pose from, Pose to, out string reason, out Vector3? rejectedPoint)
     {
+        rejectedPoint = null;
         // まず元の占有範囲検証を実施し、失敗時の参照不足と範囲NGを区別します。
         if (m_refs == null || m_refs.NavMeshSurface == null || m_refs.NavMeshFootprint == null || m_owner.Navigation == null)
         {
@@ -404,15 +436,22 @@ public sealed class S2P2GroundMotionRunner
         }
 
         bool details = S2P2GroundActionLog.IsDetailEnabled(m_parameters, S2P2GroundDiagnosticCategory.FOOTPRINT);
-        if (!m_owner.Navigation.IsFootprintInsideNavMesh(m_refs.NavMeshFootprint, m_body.transform,
-            to.position, to.rotation, out reason, details))
+        var corners = m_refs.NavMeshFootprint.GetWorldCorners(m_body.transform, to.position, to.rotation);
+        var filter = new NavMeshQueryFilter
         {
+            agentTypeID = m_refs.NavMeshSurface.agentTypeID,
+            areaMask = NavMesh.AllAreas
+        };
+        if (!BossNavigation.AreFootprintCornersInsideNavMesh(corners, filter, m_parameters.FootprintTolerance,
+            m_parameters.FootprintSampleDistance, out reason, details, out int rejectedCorner))
+        {
+            if (rejectedCorner >= 0) rejectedPoint = corners[rejectedCorner];
             if (string.IsNullOrEmpty(reason)) reason = "指定姿勢のFootprint底面がNavMesh上の許容範囲を満たさない";
             return false;
         }
 
-        // その姿勢までの頂点移動経路を検証します。
-        return CanTraverse(from, to, out reason);
+        // 同じAgent Type・探索半径で頂点間の経路を検証します。
+        return CanTraverse(from, to, filter, out reason, out rejectedPoint);
     }
 
     /// <summary>待機状態が長引く場合に一定間隔で診断します。</summary>
@@ -430,10 +469,13 @@ public sealed class S2P2GroundMotionRunner
     /// <summary>予測姿勢間の各底面頂点がNavMeshの穴・境界を横切らないか確認します。</summary>
     /// <param name="from">移動前のワールド姿勢。</param>
     /// <param name="to">移動先のワールド姿勢。</param>
+    /// <param name="filter">占有判定と共通のNavMesh検索条件。</param>
     /// <param name="reason">失敗した頂点・検証条件。</param>
+    /// <param name="rejectedPoint">投影不能な頂点またはRaycast衝突地点。</param>
     /// <returns>true：全底面頂点の移動経路がNavMesh上で有効です。false：経路または投影が不正です。</returns>
-    private bool CanTraverse(Pose from, Pose to, out string reason)
+    private bool CanTraverse(Pose from, Pose to, NavMeshQueryFilter filter, out string reason, out Vector3? rejectedPoint)
     {
+        rejectedPoint = null;
         // 両姿勢の底面頂点を取得し、対応関係を確認します。
         var footprint = m_refs.NavMeshFootprint;
         var fromCorners = footprint.GetWorldCorners(m_body.transform, from.position, from.rotation);
@@ -445,31 +487,27 @@ public sealed class S2P2GroundMotionRunner
             return false;
         }
 
-        // 対象のNavMesh Surfaceと同じエージェント種別を使用します。
-        var filter = new NavMeshQueryFilter
-        {
-            agentTypeID = m_refs.NavMeshSurface.agentTypeID,
-            areaMask = NavMesh.AllAreas
-        };
-
         // 各頂点の投影点を結ぶ経路がNavMeshの境界や穴を横切らないか検査します。
         for (int i = 0; i < fromCorners.Length; ++i)
         {
             if ((fromCorners[i] - toCorners[i]).sqrMagnitude <= MIN_PATH_DISTANCE_SQUARED) continue;
-            if (!NavMesh.SamplePosition(fromCorners[i], out var start, NAV_SAMPLE_DISTANCE, filter))
+            if (!NavMesh.SamplePosition(fromCorners[i], out var start, m_parameters.FootprintSampleDistance, filter))
             {
-                reason = $"Corner[{i}] 開始位置のNavMesh投影失敗: {fromCorners[i]}";
+                rejectedPoint = fromCorners[i];
+                reason = $"Corner[{i}] 開始位置のNavMesh投影失敗: {fromCorners[i]}, SampleDistance={m_parameters.FootprintSampleDistance:F3}m";
                 return false;
             }
 
-            if (!NavMesh.SamplePosition(toCorners[i], out var end, NAV_SAMPLE_DISTANCE, filter))
+            if (!NavMesh.SamplePosition(toCorners[i], out var end, m_parameters.FootprintSampleDistance, filter))
             {
-                reason = $"Corner[{i}] 終了位置のNavMesh投影失敗: {toCorners[i]}";
+                rejectedPoint = toCorners[i];
+                reason = $"Corner[{i}] 終了位置のNavMesh投影失敗: {toCorners[i]}, SampleDistance={m_parameters.FootprintSampleDistance:F3}m";
                 return false;
             }
 
             if (NavMesh.Raycast(start.position, end.position, out var hit, filter))
             {
+                rejectedPoint = hit.position;
                 reason = $"Corner[{i}] NavMesh境界・穴を横切る: From={start.position}, To={end.position}, Hit={hit.position}";
                 return false;
             }

@@ -86,8 +86,18 @@ public static class S2P2BossDecision
         if (boss == null)
             return S2P2WeakCableId.FR;
 
-        // 以降の処理に必要な値を計算します。
-        float side = Vector3.Dot(boss.right, playerPosition - boss.position);
+        return SelectStompLeg(boss.right, playerPosition - boss.position, previousLeg);
+    }
+
+    /// <summary>ボスの右方向と対象への相対方向から前脚を選択します。</summary>
+    /// <param name="right">ボスの右方向。</param>
+    /// <param name="targetDirection">判定原点から対象への方向。</param>
+    /// <param name="previousLeg">正面同値時に交互選択する前回の脚。</param>
+    /// <returns>FLまたはFR。</returns>
+    public static S2P2WeakCableId SelectStompLeg(Vector3 right, Vector3 targetDirection, S2P2WeakCableId previousLeg)
+    {
+        // 左右の位置関係から使用する脚を判定します。
+        float side = Vector3.Dot(right, targetDirection);
         if (Mathf.Approximately(side, 0f))
             return previousLeg == S2P2WeakCableId.FL ? S2P2WeakCableId.FR : S2P2WeakCableId.FL;
 

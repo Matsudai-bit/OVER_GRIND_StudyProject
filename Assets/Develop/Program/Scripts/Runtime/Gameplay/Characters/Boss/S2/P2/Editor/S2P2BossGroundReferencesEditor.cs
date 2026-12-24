@@ -16,6 +16,13 @@ public sealed class S2P2BossGroundReferencesEditor : Editor
     };
     // 操作ガイドの開閉状態。
     private bool m_help;
+    /// <summary>PhaseRoot選択中にScene Viewで判定範囲を表示します。</summary>
+    private void OnSceneGUI()
+    {
+        if (SceneView.currentDrawingSceneView != null && SceneView.currentDrawingSceneView.drawGizmos)
+            S2P2GroundRangeEditor.Draw((S2P2BossGroundReferences)target);
+    }
+
     /// <summary>地上行動の必須参照、実行中の履歴、設定手順を表示します。</summary>
     public override void OnInspectorGUI()
     {
@@ -38,6 +45,8 @@ public sealed class S2P2BossGroundReferencesEditor : Editor
         var phase = refs.GetComponent<BossPhaseReferences>();
         if (refs.Parameters == null || refs.EventReceiver == null)
             EditorUi.Status("地上行動パラメータまたはEvent Receiverが未設定です。", Tone.ERROR);
+        else if (phase == null || phase.Origin == null)
+            EditorUi.Status("BossPhaseReferencesのOriginを登録してください。地上行動の距離・方向判定に必須です。", Tone.ERROR);
         else if (!refs.TryValidateStompWave(phase != null ? phase.EffectEmitter : null, out string error, out string warning))
             EditorUi.Status("波の必須設定: " + error, Tone.ERROR);
         else if (!string.IsNullOrEmpty(warning))
@@ -57,6 +66,7 @@ public sealed class S2P2BossGroundReferencesEditor : Editor
         m_help = EditorGUILayout.Foldout(m_help, "使い方 / 注意事項", true);
         if (m_help) EditorUi.ManualSection("接続方法", Tone.BASIC,
             "既存のP2 References、Attack Settings、WeakCableObjectiveはそのまま使用します。",
+            "Originを登録し、Scene ViewのGizmosをONにすると設定Assetのデバッグ範囲を表示できます。",
             "Event Receiverは実際にアニメーションを再生するAnimatorと同じGameObjectに追加します。",
             "生成メッシュでは波パラメータAssetのみ必須。Prefab・Materialはなくても波を表示できます。",
             "Prefab直接制御は半径とXZスケールを同期します。既存EffectEmitter方式は素材側で拡大時間を設定します。",

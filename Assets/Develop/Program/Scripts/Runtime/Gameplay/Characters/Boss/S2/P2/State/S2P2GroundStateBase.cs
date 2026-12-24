@@ -18,7 +18,9 @@ public abstract class S2P2GroundStateBase<TState> : BossActionStateBase<TState>
     /// <summary>地上行動に使用するパラメータ。</summary>
     protected S2P2BossGroundParameterAsset Parameters => m_ground.Parameters;
     /// <summary>プレイヤーのTransform。</summary>
-    protected Transform Player => m_phaseRefs.PlayerTransform;
+    protected Transform Player => m_phaseRefs?.PlayerTransform;
+    /// <summary>距離・方向判定の基準となるOrigin。</summary>
+    protected Transform Origin => m_phaseRefs?.Origin;
     /// <summary>ボスの移動に使用するRigidbody。</summary>
     protected Rigidbody Body => Owner.Motor.Body;
 
@@ -42,6 +44,7 @@ public abstract class S2P2GroundStateBase<TState> : BossActionStateBase<TState>
         if (m_refs.DecisionParameters == null) return ReportStartFailure("DecisionParameters");
         if (m_ground.Parameters == null) return ReportStartFailure("GroundParameters");
         if (m_phaseRefs.PlayerTransform == null) return ReportStartFailure("PlayerTransform");
+        if (Origin == null) return ReportStartFailure("BossPhaseReferences.Origin");
 
         // セッションの詳細な失敗は各担当クラスに記録させます。
         if (!m_motion.Initialize(Owner, m_refs, m_ground.Parameters)) return ReportStartFailure("MotionRunner初期化");
@@ -76,15 +79,16 @@ public abstract class S2P2GroundStateBase<TState> : BossActionStateBase<TState>
     protected float GetSignedAngle(Vector3 target)
     {
         // 以降の処理に必要な値を計算します。
-        Vector3 direction = Vector3.ProjectOnPlane(target - Body.position, Vector3.up);
+        if (Origin == null || Body == null) return float.PositiveInfinity;
+        Vector3 direction = Vector3.ProjectOnPlane(target - Origin.position, Vector3.up);
         return direction.sqrMagnitude <= 0.0001f ? 0f :
             Vector3.SignedAngle(Vector3.ProjectOnPlane(Body.rotation * Vector3.forward, Vector3.up),
                 direction, Vector3.up);
     }
 
     /// <summary>プレイヤーまでの水平距離を取得します。</summary>
-    protected float PlayerDistance => Player == null ? float.PositiveInfinity :
-        Vector3.ProjectOnPlane(Player.position - Body.position, Vector3.up).magnitude;
+    protected float PlayerDistance => Player == null || Origin == null ? float.PositiveInfinity :
+        Vector3.ProjectOnPlane(Player.position - Origin.position, Vector3.up).magnitude;
 
     /// <summary>区間完了時に判定を解除し、次の区間は派生Stateが決めます。</summary>
     /// <param name="deltaTime">前回更新からの経過秒数。</param>

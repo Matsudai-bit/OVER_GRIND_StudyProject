@@ -28,6 +28,52 @@ public sealed class S2P2BossGroundParameterEditor : Editor
     // Animator候補の選択支援。
     private readonly S2P2AnimatorSettingsEditorUtility m_choices = new();
 
+    // Scene Viewの確認対象。Assetには保存しません。
+    private S2P2BossGroundReferences m_previewTarget;
+
+    /// <summary>Inspector開始時に対象候補を取得してScene描画を登録します。</summary>
+    private void OnEnable()
+    {
+        FindPreviewTarget();
+        SceneView.duringSceneGui += DrawScenePreview;
+    }
+
+    /// <summary>Inspector終了時にScene描画を解除します。</summary>
+    private void OnDisable()
+    {
+        SceneView.duringSceneGui -= DrawScenePreview;
+        SceneView.RepaintAll();
+    }
+
+    /// <summary>このAssetを使用するScene参照が一意の場合に自動選択します。</summary>
+    private void FindPreviewTarget()
+    {
+        // Inspector開始時またはユーザー操作時のみ検索します。
+        m_previewTarget = null;
+        foreach (var ground in UnityEngine.Object.FindObjectsByType<S2P2BossGroundReferences>(
+            FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (ground.Parameters != target || EditorUtility.IsPersistent(ground)) continue;
+            if (m_previewTarget != null)
+            {
+                // 複数存在する場合はユーザー選択を優先します。
+                m_previewTarget = null;
+                return;
+            }
+
+            m_previewTarget = ground;
+        }
+    }
+
+    /// <summary>選択されたScene参照の範囲を描画します。</summary>
+    /// <param name="sceneView">描画対象Scene View。</param>
+    private void DrawScenePreview(SceneView sceneView)
+    {
+        if (m_previewTarget != null && !EditorUtility.IsPersistent(m_previewTarget) &&
+            m_previewTarget.Parameters == target && sceneView.drawGizmos)
+            S2P2GroundRangeEditor.Draw(m_previewTarget);
+    }
+
     /// <summary>地上行動の設定タブと検証結果を表示します。</summary>
     public override void OnInspectorGUI()
     {
@@ -43,6 +89,7 @@ public sealed class S2P2BossGroundParameterEditor : Editor
             m_choices.Refresh(m_controller, m_layer);
         }
 
+        DrawSceneTarget();
         m_tab = GUILayout.Toolbar(m_tab, TABS);
         switch (m_tab)
         {
@@ -52,8 +99,36 @@ public sealed class S2P2BossGroundParameterEditor : Editor
             case 3: DrawStomp(); break;
             case 4: DrawHelp(); break;
         }
-        serializedObject.ApplyModifiedProperties();
+        if (serializedObject.ApplyModifiedProperties()) SceneView.RepaintAll();
         DrawValidation();
+    }
+
+    /// <summary>Scene Viewで確認するPhaseRootの選択欄を表示します。</summary>
+    private void DrawSceneTarget()
+    {
+        using (EditorUi.Card("Scene View · 確認対象", Tone.REFERENCE))
+        {
+            EditorGUI.BeginChangeCheck();
+            m_previewTarget = (S2P2BossGroundReferences)EditorGUILayout.ObjectField("Phase2Root",
+                m_previewTarget, typeof(S2P2BossGroundReferences), true);
+            bool changed = EditorGUI.EndChangeCheck();
+
+            if (EditorUi.Button("このAssetを使用する対象を検索", Tone.BASIC))
+            {
+                FindPreviewTarget();
+                changed = true;
+            }
+
+            if (m_previewTarget == null)
+                EditorUi.Note("Scene側のGroundReferencesを指定してください。複数候補は手動で選択します。");
+            else if (m_previewTarget.Parameters != target || EditorUtility.IsPersistent(m_previewTarget))
+                EditorUi.Status("Scene上でこのAssetを使用するPhase2Rootを指定してください。", Tone.WARNING);
+            else if (m_previewTarget.GetComponent<BossPhaseReferences>()?.Origin == null)
+                EditorUi.Status("BossPhaseReferencesのOriginが未設定です。", Tone.ERROR);
+            else EditorUi.Note("Scene ViewのGizmosをONにすると変更が即時反映されます。");
+
+            if (changed) SceneView.RepaintAll();
+        }
     }
 
     /// <summary>Animator共通設定と物理・NavMesh設定を描画します。</summary>
@@ -72,6 +147,13 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         using (EditorUi.Card("NavMesh / 物理終端", Tone.REFERENCE))
         {
             EditorUi.Property(serializedObject, "m_preflightSamples", "予測分割数");
+            var tolerance = serializedObject.FindProperty("m_footprintTolerance");
+            var sample = serializedObject.FindProperty("m_footprintSampleDistance");
+            EditorUi.Number(tolerance, "Footprint水平許容誤差 (m)", 0f);
+            EditorUi.Number(sample, "NavMesh探索半径 (m)", 0.1f);
+            if (sample.floatValue < tolerance.floatValue)
+                EditorUi.Status("実際の探索半径は水平許容誤差以上に補正されます。", Tone.WARNING);
+            EditorUi.Note("各頂点の水平許容誤差であり、物理終端許容誤差とは別です。探索半径は上下を含みます。");
             EditorUi.Number(serializedObject.FindProperty("m_positionTolerance"), "位置許容誤差 (m)", 0.001f);
             EditorUi.Number(serializedObject.FindProperty("m_rotationTolerance"), "回転許容誤差 (°)", 0.001f);
         }
@@ -80,14 +162,31 @@ public sealed class S2P2BossGroundParameterEditor : Editor
         using (EditorUi.Card("移動予測デバッグ", Tone.DETAIL))
         {
             EditorUi.Property(serializedObject, "m_showMotionPrediction", "予測線を表示");
-            using (new EditorGUI.DisabledScope(!serializedObject.FindProperty("m_showMotionPrediction").boolValue))
+            using (new EditorGUI.DisabledScope(!serializedObject.FindProperty("m_showMotionPrediction").boolValue &&
+                !serializedObject.FindProperty("m_showRejectedPoint").boolValue))
             {
                 EditorUi.Number(serializedObject.FindProperty("m_predictionDisplaySeconds"), "表示時間 (s)", 0.1f);
+            }
+            using (new EditorGUI.DisabledScope(!serializedObject.FindProperty("m_showMotionPrediction").boolValue))
+            {
                 EditorUi.Property(serializedObject, "m_showPredictionFootprint", "Footprintも表示");
             }
 
             EditorUi.Note("Play中のScene / Gameビュー（GizmosをON）の試行ごとに表示します。");
             EditorUi.Note("緑：検証通過 / 赤：失敗箇所（×） / 黄：失敗後の未検証経路 / 水色：開始位置");
+        }
+
+        // 各表示を独立して調整できます。
+        using (EditorUi.Card("Scene View · 範囲デバッグ", Tone.REFERENCE))
+        {
+            EditorUi.Property(serializedObject, "m_showStompRange", "黄：踏みつけ可能範囲");
+            EditorUi.Property(serializedObject, "m_showStompAngle", "橙：踏みつけ可能角度");
+            EditorUi.Property(serializedObject, "m_showPlayerDistance", "白：OriginからPlayerまでの水平距離");
+            EditorUi.Property(serializedObject, "m_showFootprintOutline", "水色：Footprint底面輪郭");
+            EditorUi.Property(serializedObject, "m_showFootprintTolerance", "緑/赤：頂点の水平許容誤差");
+            EditorUi.Property(serializedObject, "m_showPositionTolerance", "紫：物理終端の位置許容誤差（Play中）");
+            EditorUi.Property(serializedObject, "m_showRejectedPoint", "赤：NavMesh検証拒否地点（Play中）");
+            EditorUi.Note("拒否地点は予測線OFFでも表示。表示時間は上の予測線設定と共通です。");
         }
 
         // ログは通常の進行と失敗理由を区別し、Consoleから絞り込めるようにします。
@@ -344,6 +443,12 @@ public sealed class S2P2BossGroundParameterEditor : Editor
             "AnimatorにInt ActionPhase・開始Trigger・ActionAdvance Triggerを作成し、監視State名/Tagを登録します。",
             "全区間のLoop TimeをOFFにし、区間遷移はActionAdvanceとPhaseを条件にします。Has Exit TimeはOFF（末端はコードで待機）。",
             "MotionCurveEditorからフレーム/秒単位で編集・プレビューしたAssetを登録します。");
+        EditorUi.ManualSection("Scene Viewで距離・許容誤差を調整", Tone.REFERENCE,
+            "確認対象にこのAssetを使用するPhase2Rootを指定し、Scene ViewのGizmosをONにします。Phase2Rootを直接選択しても確認できます。",
+            "共通タブでFootprint水平許容誤差を調整します。緑は範囲内、赤は範囲外または投影不能、灰色は未評価です。",
+            "接近タブの攻撃可能距離はOriginを基準とした水平距離です。正面角度は既存StateParametersを参照します。",
+            "Play中は再生要求済みの物理目標に位置許容誤差の球、経路検証の拒否地点に赤い円と立ち上がり線を表示します。",
+            "許容誤差1.5m、探索半径5mから調整してください。NavMesh境界や穴のRaycastは維持します。");
         EditorUi.ManualSection("ログのファイル出力", Tone.REFERENCE,
             "共通タブで診断機能と直近の実行ログ記録をONにし、Play Modeで問題を再現します。Console出力は必要な場合だけONにできます。",
             "Play Mode停止後、直前のログを出力ボタンから保存先を選びます。自動保存は行いません。",

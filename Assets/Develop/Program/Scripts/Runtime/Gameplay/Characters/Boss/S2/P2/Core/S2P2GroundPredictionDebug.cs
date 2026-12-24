@@ -69,6 +69,31 @@ internal static class S2P2GroundPredictionDebug
         }
     }
 
+    // 拒否地点の円を近似する分割数。
+    private const int REJECTED_CIRCLE_SEGMENTS = 32;
+
+    /// <summary>拒否された頂点または経路衝突点を赤い円と立ち上がり線で表示します。</summary>
+    /// <param name="point">拒否地点。</param>
+    /// <param name="radius">現在のFootprint水平許容誤差。</param>
+    /// <param name="seconds">表示秒数。</param>
+    public static void DrawRejectedPoint(Vector3 point, float radius, float seconds)
+    {
+        // Rootの失敗マーカーとは別に実際の拒否地点を表示します。
+        DrawMarker(new Pose(point, Quaternion.identity), Color.red, seconds);
+        DrawLine(point, point + Vector3.up * FORWARD_LENGTH, Color.red, seconds);
+
+        // 水平許容誤差の円を描画します。
+        if (radius <= 0f) return;
+        Vector3 previous = point + Vector3.right * radius;
+        for (int i = 1; i <= REJECTED_CIRCLE_SEGMENTS; ++i)
+        {
+            float angle = 2f * Mathf.PI * i / REJECTED_CIRCLE_SEGMENTS;
+            Vector3 next = point + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * radius;
+            DrawLine(previous, next, Color.red, seconds);
+            previous = next;
+        }
+    }
+
     /// <summary>予測番号の検証結果に対応する色を取得します。</summary>
     /// <param name="index">表示対象の予測姿勢番号。</param>
     /// <param name="firstRejectedIndex">最初の安全性NGの番号。-1はすべて通過。</param>

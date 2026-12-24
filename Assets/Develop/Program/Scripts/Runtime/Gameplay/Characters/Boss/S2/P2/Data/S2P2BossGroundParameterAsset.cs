@@ -37,7 +37,7 @@ public sealed class S2P2BossGroundParameterAsset : ScriptableObject
     // 弱点3本破壊時の接近モーション。
     [SerializeField] private S2P2GroundMotionSet m_approach3 = new();
     // 踏みつけ可能な水平距離。
-    [SerializeField, Min(0.1f), Tooltip("RootとPlayerの水平距離（m）")]
+    [SerializeField, Min(0.1f), Tooltip("BossPhaseReferences.OriginとPlayerの水平距離（m）")]
     private float m_stompRange = 10f;
     // 最大接近反復回数。
     [SerializeField, Min(1)] private int m_maxApproachLoops = 20;
@@ -49,6 +49,12 @@ public sealed class S2P2BossGroundParameterAsset : ScriptableObject
     // モーション開始前の安全検証分割数。
     [Header("NavMesh・物理")]
     [SerializeField, Range(4, 64)] private int m_preflightSamples = 16;
+    // Footprint底面とNavMesh投影点の水平距離の上限。
+    [SerializeField, Min(0f), Tooltip("Footprint各頂点とNavMeshの水平許容誤差（m）")]
+    private float m_footprintTolerance = 1.5f;
+    // 頂点のNavMesh投影探索半径（3D）。
+    [SerializeField, Min(0.1f), Tooltip("NavMesh投影の探索半径（m）。水平許容誤差以上を使用")]
+    private float m_footprintSampleDistance = 5f;
     // 区間終端の位置許容誤差。
     [SerializeField, Min(0.001f)] private float m_positionTolerance = 0.05f;
     // 区間終端の回転許容誤差。
@@ -63,6 +69,21 @@ public sealed class S2P2BossGroundParameterAsset : ScriptableObject
     // Rootの予測線に加え、底面頂点の経路と占有範囲を表示するか。
     [SerializeField, Tooltip("Footprint底面の4頂点の予測経路と開始・終端・失敗姿勢を表示")]
     private bool m_showPredictionFootprint = true;
+    [Header("Scene View範囲表示")]
+    // 踏みつけ可能範囲を表示するか。
+    [SerializeField] private bool m_showStompRange = true;
+    // 踏みつけ可能角度を表示するか。
+    [SerializeField] private bool m_showStompAngle = true;
+    // OriginからPlayerまでの水平距離を表示するか。
+    [SerializeField] private bool m_showPlayerDistance = true;
+    // Footprint底面輪郭を表示するか。
+    [SerializeField] private bool m_showFootprintOutline = true;
+    // 頂点の水平許容誤差を表示するか。
+    [SerializeField] private bool m_showFootprintTolerance = true;
+    // 物理終端の位置許容誤差を表示するか。
+    [SerializeField] private bool m_showPositionTolerance = true;
+    // NavMesh検証拒否地点を表示するか。
+    [SerializeField] private bool m_showRejectedPoint = true;
     // 追加診断と直近実行への記録を有効にするか。
     [Header("地上行動診断")]
     [SerializeField] private bool m_enableGroundDiagnostics = true;
@@ -90,6 +111,24 @@ public sealed class S2P2BossGroundParameterAsset : ScriptableObject
     public int MaxApproachLoops => m_maxApproachLoops;
     /// <summary>カーブの事前安全検証に使用する分割数。</summary>
     public int PreflightSamples => m_preflightSamples;
+    /// <summary>Footprint各頂点とNavMesh投影点の水平許容誤差（m）。</summary>
+    public float FootprintTolerance => Mathf.Max(0f, m_footprintTolerance);
+    /// <summary>NavMesh投影探索半径（m）。最低でも水平許容誤差以上。</summary>
+    public float FootprintSampleDistance => Mathf.Max(Mathf.Max(0.1f, m_footprintSampleDistance), FootprintTolerance);
+    /// <summary>踏みつけ可能範囲を表示するか。</summary>
+    public bool ShowStompRange => m_showStompRange;
+    /// <summary>踏みつけ可能角度を表示するか。</summary>
+    public bool ShowStompAngle => m_showStompAngle;
+    /// <summary>OriginからPlayerまでの水平距離を表示するか。</summary>
+    public bool ShowPlayerDistance => m_showPlayerDistance;
+    /// <summary>Footprint底面輪郭を表示するか。</summary>
+    public bool ShowFootprintOutline => m_showFootprintOutline;
+    /// <summary>頂点の水平許容誤差を表示するか。</summary>
+    public bool ShowFootprintTolerance => m_showFootprintTolerance;
+    /// <summary>物理終端の位置許容誤差を表示するか。</summary>
+    public bool ShowPositionTolerance => m_showPositionTolerance;
+    /// <summary>NavMesh検証拒否地点を表示するか。</summary>
+    public bool ShowRejectedPoint => m_showRejectedPoint;
     /// <summary>終端姿勢の位置許容誤差。</summary>
     public float PositionTolerance => m_positionTolerance;
     /// <summary>終端姿勢の回転許容誤差（度）。</summary>

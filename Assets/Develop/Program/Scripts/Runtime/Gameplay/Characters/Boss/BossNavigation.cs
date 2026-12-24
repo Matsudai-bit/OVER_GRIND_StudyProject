@@ -396,40 +396,77 @@ public sealed class BossNavigation : MonoBehaviour
             return false;
         }
 
-        NavMeshQueryFilter queryFilter =
-            CreateQueryFilter();
+        // 既存の呼び出し元には従来の許容誤差と探索距離を使用します。
+        return AreFootprintCornersInsideNavMesh(corners, CreateQueryFilter(),
+            FOOTPRINT_NAVMESH_TOLERANCE, m_sampleDistance, out reason, includeDetails, out _);
+    }
 
+    /// <summary>任意のNavMesh条件と許容誤差で底面頂点を検証します。</summary>
+    /// <param name="corners">ワールド座標の底面頂点。</param>
+    /// <param name="filter">対象NavMeshのAgent TypeとArea。</param>
+    /// <param name="tolerance">水平許容誤差（m）。</param>
+    /// <param name="sampleDistance">3D投影探索半径（m）。</param>
+    /// <param name="reason">最初の失敗理由。</param>
+    /// <param name="includeDetails">詳細を生成するか。</param>
+    /// <param name="rejectedCorner">失敗頂点番号。成功または頂点不足時は-1。</param>
+    /// <returns>true：全頂点が許容範囲内。false：範囲外または頂点不足。</returns>
+    public static bool AreFootprintCornersInsideNavMesh(Vector3[] corners, NavMeshQueryFilter filter,
+        float tolerance, float sampleDistance, out string reason, bool includeDetails, out int rejectedCorner)
+    {
+        // 頂点の存在を確認します。
+        reason = string.Empty;
+        rejectedCorner = -1;
+        if (corners == null || corners.Length == 0)
+        {
+            if (includeDetails) reason = "Footprint底面頂点がありません";
+            return false;
+        }
+
+        // 全頂点を同じ条件で検証し、最初の失敗地点を特定します。
         for (int index = 0; index < corners.Length; ++index)
         {
             Vector3 corner = corners[index];
-            if (!NavMesh.SamplePosition(
-                    corner,
-                    out NavMeshHit hit,
-                    m_sampleDistance,
-                    queryFilter))
+            if (TryProjectFootprintCorner(corner, filter, tolerance, sampleDistance,
+                out NavMeshHit hit, out float horizontalDistance))
             {
-                if (includeDetails)
-                    reason = $"Corner[{index}] World={corner}, 投影失敗, SampleDistance={m_sampleDistance:F3}, AgentType={queryFilter.agentTypeID}, AreaMask={queryFilter.areaMask}";
-                return false;
+                continue;
             }
 
-            Vector3 difference =
-                hit.position -
-                corner;
-
-            difference.y =
-                0.0f;
-
-            if (difference.sqrMagnitude >
-                FOOTPRINT_NAVMESH_TOLERANCE *
-                FOOTPRINT_NAVMESH_TOLERANCE)
+            rejectedCorner = index;
+            if (includeDetails)
             {
-                if (includeDetails)
-                    reason = $"Corner[{index}] World={corner}, Projected={hit.position}, HorizontalDistance={difference.magnitude:F3}/{FOOTPRINT_NAVMESH_TOLERANCE:F3}m, SampleDistance={m_sampleDistance:F3}, AgentType={queryFilter.agentTypeID}, AreaMask={queryFilter.areaMask}";
-                return false;
+                string projection = float.IsPositiveInfinity(horizontalDistance)
+                    ? "投影失敗"
+                    : $"Projected={hit.position}, HorizontalDistance={horizontalDistance:F3}/{tolerance:F3}m";
+                reason = $"Corner[{index}] World={corner}, {projection}, SampleDistance={sampleDistance:F3}, AgentType={filter.agentTypeID}, AreaMask={filter.areaMask}";
             }
+
+            return false;
         }
 
         return true;
+    }
+
+    /// <summary>頂点をNavMeshへ投影し水平許容誤差を確認します。</summary>
+    /// <param name="corner">検証する頂点。</param>
+    /// <param name="filter">対象NavMeshのAgent TypeとArea。</param>
+    /// <param name="tolerance">水平許容誤差（m）。</param>
+    /// <param name="sampleDistance">3D投影探索半径（m）。</param>
+    /// <param name="hit">投影結果。</param>
+    /// <param name="horizontalDistance">水平距離。投影不能時は正の無限大。</param>
+    /// <returns>true：投影成功かつ許容誤差内。false：投影不能または範囲外。</returns>
+    public static bool TryProjectFootprintCorner(Vector3 corner, NavMeshQueryFilter filter,
+        float tolerance, float sampleDistance, out NavMeshHit hit, out float horizontalDistance)
+    {
+        // 投影失敗と水平距離超過を区別します。
+        horizontalDistance = float.PositiveInfinity;
+        if (!NavMesh.SamplePosition(corner, out hit, sampleDistance, filter)) return false;
+
+        // 従来と同じ水平距離の二乗で検証します。
+        Vector3 difference = hit.position - corner;
+        difference.y = 0f;
+        float squaredDistance = difference.sqrMagnitude;
+        horizontalDistance = Mathf.Sqrt(squaredDistance);
+        return squaredDistance <= tolerance * tolerance;
     }
 }

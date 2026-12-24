@@ -38,7 +38,8 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
             return RejectStart("正面許容角度外");
 
         // プレイヤー位置に応じて前脚を選び、攻撃・波の発生地点・モーションを対応させます。
-        m_leg = S2P2BossDecision.SelectStompLeg(Body.transform, Player.position, m_ground.PreviousStompLeg);
+        m_leg = S2P2BossDecision.SelectStompLeg(Body.rotation * Vector3.right,
+            Vector3.ProjectOnPlane(Player.position - Origin.position, Vector3.up), m_ground.PreviousStompLeg);
         m_attackType = m_leg == S2P2WeakCableId.FL ? S2P2BossAttackType.STOMP_FL : S2P2BossAttackType.STOMP_FR;
         m_origin = m_leg == S2P2WeakCableId.FL ? m_refs.StompWaveOriginFL : m_refs.StompWaveOriginFR;
         m_set = Parameters.GetStomp(m_leg);

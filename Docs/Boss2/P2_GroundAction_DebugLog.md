@@ -123,3 +123,8 @@ Shockwaveログの `Requested` と `Actual` を比較すると、着地時の表
 - 保存キャンセル：保存ダイアログをキャンセルしても記録が残ることを確認する。
 
 今回の変更は静的確認まで。Unity Editorでのコンパイル・実際のログ出力は未確認です。
+
+
+## Origin・Footprint許容誤差の診断
+
+Play開始スナップショットにOriginの名前・座標、FootprintTolerance・FootprintSampleDistance（実効値）を追加しました。Footprintカテゴリでは拒否頂点番号、投影点、水平距離と設定した許容誤差、探索距離を確認できます。経路Raycast失敗地点はScene Viewで赤い円・立ち上がり線を表示できます（Ground Parametersの共通タブで表示を個別に切替）。従来の直近1回のPlay Mode記録・ファイル出力はそのままです。

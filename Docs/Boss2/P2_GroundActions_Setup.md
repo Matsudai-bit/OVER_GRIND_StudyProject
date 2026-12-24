@@ -19,7 +19,7 @@ Idle → 地上行動選択
 | --- | --- | --- |
 | Phase2Root | S2P2BossGroundReferences **追加** | 地上行動Asset・波パラメータ・表示方式・Event Receiver。履歴表示あり |
 | Phase2Root | S2P2BossReferences | 既存のState/Decision/Animation Parameters、弱点4本、StompWaveOriginFL/FR |
-| Phase2Root | BossPhaseReferences | Player Transform、NavMeshSurface、NavMeshFootprint、GroundCollider |
+| Phase2Root | BossPhaseReferences | Origin（必須）、Player Transform、NavMeshSurface、NavMeshFootprint、GroundCollider |
 | Phase2Root | S2P2BossWeakCableObjective / InterruptCoordinator | 工程1の登録をそのまま使用 |
 | Phase2Root | S2P2BossAttackSettings / S2BossPhaseAttackSettingsProvider | 既存の攻撃ID・本体Hitbox・ダメージ設定 |
 | BossRoot | BossController / BossMotor / BossNavigation / BossStateCoolTimeManager | 既存共通基盤を使用 |
@@ -39,12 +39,31 @@ Project右クリック → Create > Game > Boss > S2 > P2 > Ground Parameters。
 | 共通 | 区間更新Trigger | ActionAdvance（物理終端確認後に発行） |
 | 共通 | 区間の異常時上限 | 30秒。正常時の待機時間ではない |
 | 共通 | NavMesh予測分割数 | 16 |
+| 共通 | Footprint水平許容誤差 / NavMesh探索半径 | 1.5m / 5m（P2のみ） |
 | 共通 | 位置・回転終端許容誤差 | 0.05m / 0.5° |
 | 共通 | 予測線を表示 / 表示時間 / Footprintも表示 | ON / 5秒 / ON |
 | 旋回 | 最大反復回数 / 最大縮小率 | 12 / 50%。基本回転量・正面許容角は既存StateParametersの40°/45° |
-| 接近 | 攻撃可能距離 / 最大反復回数 | 仮10m（Root→Player水平距離）/ 20回 |
+| 接近 | 攻撃可能距離 / 最大反復回数 | 仮10m（Origin→Player水平距離）/ 20回 |
 | 接近 | 弱点数0〜3別の開始・反復・終了 | 各3区間、速度倍率1.0 |
 | 踏みつけ | FL/FR別の開始・反復・終了 | 各3区間、速度倍率1.0 |
+
+### Scene Viewの判定範囲
+
+1. Phase2RootのBossPhaseReferencesに距離・方向判定のOriginを登録します（未登録では地上行動を開始しません）。
+2. Ground Parameters Assetを選択し、Scene View確認対象にこのAssetを登録済みのPhase2Rootを指定します。一意なら自動選択します。複数または未選択の場合はObjectFieldで指定し、必要に応じて検索ボタンを押します。Phase2Root直接選択でも表示できます。
+3. Scene ViewのGizmosをONにします。共通タブの「Scene View · 範囲デバッグ」で個別表示を切り替えます。
+
+| 色 | 表示 |
+| --- | --- |
+| 黄 | Originを中心とするStompRange |
+| 橙 | Rigidbodyの前方をOriginから表示した正面角度（StateParametersのTurnTolerance） |
+| 白 | OriginからPlayerへ、Y差を無視した距離 |
+| 水色 | Footprint底面4頂点の輪郭 |
+| 緑 / 赤 / 灰 | 各頂点の水平許容誤差円。OK / NG / 未評価、投影点と水平距離 |
+| 紫 | Play中の実際の物理終端目標を中心とするPositionToleranceの球 |
+| 赤 | Play中の拒否頂点またはRaycast衝突地点。立ち上がり線と許容誤差円（予測線OFFでも表示可能） |
+
+FootprintToleranceは頂点とNavMesh投影点のXZ距離。FootprintSampleDistanceは3D探索半径で、許容誤差より小さい設定では実効探索半径を補正します。事前予測と実移動の両方に同じ値を使用します。境界や穴を横切るRaycastは引き続き失敗となります。許容誤差を過度に広げると本来進入できない場所に進む可能性があるため、1.5mから調整してください。PositionToleranceはRigidbodyの目標終端との3D距離で別の判定です。既存の物理終端許容誤差・攻撃距離設定は変更していません。
 
 ### Animatorの区間
 

@@ -67,13 +67,15 @@ internal static class S2P2GroundSettingsSnapshotEditor
             $"Enabled={settings.EnableGroundDiagnostics}, Console={settings.ShowGroundActionLog}, Record={settings.RecordGroundActionLog}, Categories={settings.DiagnosticCategories}");
         Write(ground, $"PhaseParameter={settings.PhaseParameter}, AdvanceTrigger={settings.AdvanceTrigger}, " +
             $"StompRange={settings.StompRange:F3}, Watchdog={settings.SegmentWatchdog:F3}, Samples={settings.PreflightSamples}, " +
-            $"PositionTolerance={settings.PositionTolerance:F3}, RotationTolerance={settings.RotationTolerance:F3}");
+            $"PositionTolerance={settings.PositionTolerance:F3}, RotationTolerance={settings.RotationTolerance:F3}, " +
+            $"FootprintTolerance={settings.FootprintTolerance:F3}, FootprintSampleDistance={settings.FootprintSampleDistance:F3}");
         Write(ground, $"Boss={NameOf(owner)}, P2References={NameOf(references)}, EventReceiver={NameOf(ground.EventReceiver)}, " +
             $"ReceiverAnimator={NameOf(animator)}, CurrentAnimator={NameOf(current)}, PhaseReferences={NameOf(phase)}, " +
+            $"Origin={NameOf(phase?.Origin)}, OriginPosition={(phase != null && phase.Origin != null ? phase.Origin.position.ToString() : "未設定")}, " +
             $"NavMeshSurface={NameOf(phase?.NavMeshSurface)}, Footprint={NameOf(phase?.NavMeshFootprint)}, " +
             $"Navigation={NameOf(owner?.Navigation)}",
             owner == null || references == null || animator == null || phase == null ||
-            phase.NavMeshSurface == null || phase.NavMeshFootprint == null);
+            phase.Origin == null || phase.NavMeshSurface == null || phase.NavMeshFootprint == null);
         if (current != null && current != animator) Write(ground, "CurrentAnimatorとEventReceiverのAnimatorが不一致（フェーズ切替前の場合は要確認）", true);
         Write(ground, $"波発生Transform: FL={NameOf(references?.StompWaveOriginFL)}, FR={NameOf(references?.StompWaveOriginFR)}",
             references == null || references.StompWaveOriginFL == null || references.StompWaveOriginFR == null);
