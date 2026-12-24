@@ -381,6 +381,17 @@ ParentConstraint:
   m_CorrespondingSourceObject: {fileID: 7750869183949954054, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
   m_PrefabInstance: {fileID: 3346839969594336882}
   m_PrefabAsset: {fileID: 0}
+--- !u!114 &1104657920 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 7901146821325495399, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
+  m_PrefabInstance: {fileID: 3346839969594336882}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fef40de9a6e892748aa556e2209afb21, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerStatusProvider
 --- !u!1773428102 &1139332891 stripped
 ParentConstraint:
   m_CorrespondingSourceObject: {fileID: 6433484898942656185, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
@@ -3873,6 +3884,10 @@ PrefabInstance:
       value: 0.7799755
       objectReference: {fileID: 0}
     - target: {fileID: 3442460725835843104, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
+      propertyPath: far clip plane
+      value: 2000
+      objectReference: {fileID: 0}
+    - target: {fileID: 3442460725835843104, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: orthographic size
       value: 5
       objectReference: {fileID: 0}
@@ -4710,7 +4725,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4406902828450983618, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: m_initialPhase
-      value: 2
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 4446597791911809731, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: m_LocalPosition.x
@@ -5188,6 +5203,10 @@ PrefabInstance:
       propertyPath: m_damageShakePreset
       value: 
       objectReference: {fileID: 0}
+    - target: {fileID: 4883467841623422820, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
+      propertyPath: m_statusProvider
+      value: 
+      objectReference: {fileID: 1104657920}
     - target: {fileID: 4890733398984070270, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: m_Layer
       value: 13
@@ -8402,15 +8421,15 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7638419233311644474, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: m_TranslationAtRest.x
-      value: -11.349998
+      value: -11.35
       objectReference: {fileID: 0}
     - target: {fileID: 7638419233311644474, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: m_TranslationAtRest.z
-      value: -14.880005
+      value: -14.88
       objectReference: {fileID: 0}
     - target: {fileID: 7638419233311644474, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: m_RotationOffsets.Array.data[0].x
-      value: -0.00012400144
+      value: -0.00012400141
       objectReference: {fileID: 0}
     - target: {fileID: 7638419233311644474, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: m_RotationOffsets.Array.data[0].y
@@ -8418,11 +8437,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7638419233311644474, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: m_RotationOffsets.Array.data[0].z
-      value: -0.00021239149
+      value: -0.00021239147
       objectReference: {fileID: 0}
     - target: {fileID: 7638419233311644474, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: m_TranslationOffsets.Array.data[0].x
-      value: -107.582245
+      value: -107.58225
       objectReference: {fileID: 0}
     - target: {fileID: 7638419233311644474, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: m_TranslationOffsets.Array.data[0].y
@@ -8430,7 +8449,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7638419233311644474, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: m_TranslationOffsets.Array.data[0].z
-      value: -47.63394
+      value: -47.633934
       objectReference: {fileID: 0}
     - target: {fileID: 7641742081517175361, guid: a10fbdeaf926e074bb9169fcf70be411, type: 3}
       propertyPath: weight
