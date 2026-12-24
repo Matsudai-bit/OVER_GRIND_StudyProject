@@ -63,6 +63,13 @@ public sealed class S2P2BossGroundParameterAsset : ScriptableObject
     // Rootの予測線に加え、底面頂点の経路と占有範囲を表示するか。
     [SerializeField, Tooltip("Footprint底面の4頂点の予測経路と開始・終端・失敗姿勢を表示")]
     private bool m_showPredictionFootprint = true;
+    // 追加診断と直近実行への記録を有効にするか。
+    [Header("地上行動診断")]
+    [SerializeField] private bool m_enableGroundDiagnostics = true;
+    // Consoleと独立して直近のPlay Modeのログを保持するか。
+    [SerializeField] private bool m_recordGroundActionLog = true;
+    // 詳細診断の対象カテゴリ。
+    [SerializeField] private S2P2GroundDiagnosticCategory m_diagnosticCategories = S2P2GroundDiagnosticCategory.ALL;
     // 地上行動の開始・進行・中止理由をConsoleへ出力するか。
     [SerializeField, Tooltip("Editor / Development Buildで状態変更と中止理由をConsoleに出力")]
     private bool m_showGroundActionLog = true;
@@ -93,6 +100,12 @@ public sealed class S2P2BossGroundParameterAsset : ScriptableObject
     public float PredictionDisplaySeconds => Mathf.Max(0.1f, m_predictionDisplaySeconds);
     /// <summary>Footprintの予測線を表示するか。</summary>
     public bool ShowPredictionFootprint => m_showPredictionFootprint;
+    /// <summary>地上行動の追加診断を有効にするか。</summary>
+    public bool EnableGroundDiagnostics => m_enableGroundDiagnostics;
+    /// <summary>直近実行のログをEditor内に保持するか。</summary>
+    public bool RecordGroundActionLog => m_recordGroundActionLog;
+    /// <summary>選択された詳細診断カテゴリ。</summary>
+    public S2P2GroundDiagnosticCategory DiagnosticCategories => m_diagnosticCategories;
     /// <summary>地上行動の経過・中止理由をConsoleに出力するか。</summary>
     public bool ShowGroundActionLog => m_showGroundActionLog;
 

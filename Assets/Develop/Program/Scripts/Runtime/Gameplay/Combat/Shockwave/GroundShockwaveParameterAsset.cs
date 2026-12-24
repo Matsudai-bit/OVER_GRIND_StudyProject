@@ -58,21 +58,27 @@ public sealed class GroundShockwaveParameterAsset : ScriptableObject
     /// <returns>true：形状、拡大および攻撃設定が有効です。false：不正値または設定不足があります。</returns>
     public bool TryValidate(out string error)
     {
-        error = "半径・幅・高さ・速度・余韻を確認してください。開始半径は幅より大きくします。";
+        // 形状と拡大設定の不備を順番に通知します。
+        if (!IsFinite(m_width) || m_width <= 0f) error = $"Widthが不正です: {m_width}";
+        else if (!IsFinite(m_startRadius) || m_startRadius <= m_width)
+            error = $"Start RadiusはWidthより大きくしてください: {m_startRadius} / {m_width}";
+        else if (!IsFinite(m_maxRadius) || m_maxRadius <= m_startRadius)
+            error = $"Max RadiusはStart Radiusより大きくしてください: {m_maxRadius} / {m_startRadius}";
+        else if (!IsFinite(m_height) || m_height <= 0f) error = $"Heightが不正です: {m_height}";
+        else if (!IsFinite(m_speed) || m_speed <= 0f) error = $"Speedが不正です: {m_speed}";
+        else if (!IsFinite(m_effectTailSeconds) || m_effectTailSeconds < 0f)
+            error = $"Effect Tail Secondsが不正です: {m_effectTailSeconds}";
+        else if (m_segmentCount < 8 || m_segmentCount > 128)
+            error = $"Segment Countが範囲外です: {m_segmentCount}";
 
-        // 必要な参照と処理条件を確認します。
-        if (!IsFinite(m_startRadius) || !IsFinite(m_maxRadius) ||
-            !IsFinite(m_width) || !IsFinite(m_height) || !IsFinite(m_speed) ||
-            !IsFinite(m_effectTailSeconds) || m_width <= 0f || m_startRadius <= m_width ||
-            m_maxRadius <= m_startRadius || m_height <= 0f || m_speed <= 0f || m_effectTailSeconds < 0f ||
-            m_segmentCount < 8 || m_segmentCount > 128) return false;
-        error = "AttackIdentifier・対象Layer・Hitbox Layer・ダメージを設定してください。";
-        if (m_attackIdentifier == null || m_targetLayers.value == 0 || m_hitboxLayer < 0 ||
-            m_hitboxLayer > 31 || m_damage <= 0) return false;
-        error = string.Empty;
+        // 攻撃設定は個別に不備を判定します。
+        else if (m_attackIdentifier == null) error = "Attack Identifierが未設定です。";
+        else if (m_targetLayers.value == 0) error = "Target Layersが未設定です。";
+        else if (m_hitboxLayer < 0 || m_hitboxLayer > 31) error = $"Hitbox Layerが不正です: {m_hitboxLayer}";
+        else if (m_damage <= 0) error = $"Damageは正の値を指定してください: {m_damage}";
+        else error = string.Empty;
 
-        // 処理結果を呼び出し元へ返します。
-        return true;
+        return string.IsNullOrEmpty(error);
     }
 
     /// <summary>数値がNaN・無限大でないことを確認します。</summary>

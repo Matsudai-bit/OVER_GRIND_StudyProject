@@ -56,6 +56,9 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
                 $"LOOP={m_set?.Loop != null}, END={m_set?.End != null}, 波検証={waveError ?? "未実施"}");
         }
 
+        S2P2GroundActionLog.Detail(Owner, S2P2GroundDiagnosticCategory.SHOCKWAVE, "Shockwave",
+            $"Prefab検証成功: {m_ground.StompWavePrefab.name}, Origin={m_origin.name}, Position={m_origin.position}");
+
         // 開始区間を再生できた場合だけ踏みつけ履歴を更新します。
         m_phase = S2P2GroundAnimationPhase.START;
         if (!TryPlay(m_set.Start)) return RejectStart("START再生要求失敗");
@@ -77,7 +80,12 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
     private void OnImpact(S2P2BossAttackType type)
     {
         // 開始Clipでの重複着地イベントを無視します。
-        if (m_phase != S2P2GroundAnimationPhase.START || m_impact) return;
+        if (m_phase != S2P2GroundAnimationPhase.START || m_impact)
+        {
+            S2P2GroundActionLog.Detail(Owner, S2P2GroundDiagnosticCategory.SHOCKWAVE, "Shockwave",
+                $"波生成を省略: Phase={m_phase}, ImpactAlreadyReceived={m_impact}");
+            return;
+        }
         m_impact = true;
         TraceInfo($"着地イベント受信: {type}, 波発生位置={m_origin.position}");
 
@@ -94,6 +102,8 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
         // 成功した波をPhaseRootに登録し、後続の地上攻撃選択でも参照できるようにします。
         m_ground.TrackWave(m_wave);
         TraceInfo("衝撃波生成成功");
+        S2P2GroundActionLog.Detail(Owner, S2P2GroundDiagnosticCategory.SHOCKWAVE, "Shockwave",
+            $"波生成成功: Instance={m_wave.GetInstanceID()}, Position={m_origin.position}");
     }
 
     /// <summary>波の発生・完了状態に応じて反復または復帰区間へ進みます。</summary>

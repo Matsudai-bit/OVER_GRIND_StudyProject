@@ -49,11 +49,17 @@ public sealed class S2P2BossIdleState : BossActionStateBase<S2P2BossIdleState>
                 m_idleTrigger = settings.IdleTrigger;
                 animator.ResetTrigger(m_idleTrigger);
                 animator.SetTrigger(m_idleTrigger);
+                TraceAnimator($"ResetTrigger / SetTrigger({m_idleTrigger})", animator, settings);
+            }
+            else
+            {
+                TraceAnimator("既存Idle継続（Triggerなし）", animator, settings);
             }
         }
         else
         {
             Debug.LogWarning("[S2P2 Idle] Idle Trigger未設定。待機タイマーのみ実行します。", Owner);
+            TraceAnimator("Idle要求なし（設定・Animator・Triggerを確認）", animator, settings);
         }
 
         // 処理結果を呼び出し元へ返します。
@@ -70,6 +76,10 @@ public sealed class S2P2BossIdleState : BossActionStateBase<S2P2BossIdleState>
         if (m_elapsed >= m_duration)
         {
             S2P2GroundActionLog.Info(Owner, "Idle", $"待機完了: {m_elapsed:F2}s");
+            if (Owner.PhaseController != null &&
+                Owner.PhaseController.TryGetCurrentPhaseComponent<S2P2BossReferences>(out var references) && references != null)
+                TraceAnimator("待機タイマー完了", Owner.AnimationController?.CurrentAnimator, references.AnimationParameters);
+
             CompleteAction();
         }
     }
@@ -82,9 +92,26 @@ public sealed class S2P2BossIdleState : BossActionStateBase<S2P2BossIdleState>
             AnimatorControllerParameterType.Trigger))
         {
             m_animator.ResetTrigger(m_idleTrigger);
+            S2P2GroundActionLog.Detail(Owner, S2P2GroundDiagnosticCategory.IDLE, "Idle", $"Stop / ResetTrigger({m_idleTrigger})");
         }
 
         m_animator = null;
         m_idleTrigger = null;
+    }
+    /// <summary>Idleの開始・終了時の実Animator状態を通知します。</summary>
+    /// <param name="message">診断の理由。</param>
+    /// <param name="animator">対象Animator。</param>
+    /// <param name="settings">アニメーション接続設定。</param>
+    private void TraceAnimator(string message, Animator animator, S2P2BossAnimationParameterAsset settings)
+    {
+        if (!S2P2GroundActionLog.IsDetailEnabled(Owner, S2P2GroundDiagnosticCategory.IDLE)) return;
+
+        int layer = settings != null ? settings.LayerIndex : -1;
+        bool valid = animator != null && animator.isActiveAndEnabled && animator.runtimeAnimatorController != null &&
+            settings != null && layer >= 0 && layer < animator.layerCount;
+        bool matches = valid && AnimatorTriggerPlayback.MatchesState(animator.IsInTransition(layer)
+            ? animator.GetNextAnimatorStateInfo(layer) : animator.GetCurrentAnimatorStateInfo(layer), settings.IdleStateIdentifier);
+        S2P2GroundActionLog.Detail(Owner, S2P2GroundDiagnosticCategory.IDLE, "Idle",
+            $"{message}: Expected={settings?.IdleStateIdentifier}, Matched={matches}, Elapsed={m_elapsed:F2}/{m_duration:F2}s, {AnimatorTriggerPlayback.DescribeAnimator(animator, layer)}");
     }
 }

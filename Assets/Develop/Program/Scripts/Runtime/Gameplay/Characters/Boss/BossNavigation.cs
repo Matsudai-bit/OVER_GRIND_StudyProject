@@ -1,25 +1,25 @@
-using Unity.AI.Navigation;
+ï»¿using Unity.AI.Navigation;
 using UnityEngine;
 using UnityEngine.AI;
 
 /// <summary>
-/// ƒ{ƒX‚ÌNavMesh‚ğg—p‚µ‚½Œo˜H”»’è‚ğŠÇ—‚µ‚Ü‚·B
+/// ãƒœã‚¹ã®NavMeshã‚’ä½¿ç”¨ã—ãŸçµŒè·¯åˆ¤å®šã‚’ç®¡ç†ã—ã¾ã™ã€‚
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class BossNavigation : MonoBehaviour
 {
-    // NavMeshã‚ÌˆÊ’u‚ğŒŸõ‚·‚éÅ¬‹——£
+    // NavMeshä¸Šã®ä½ç½®ã‚’æ¤œç´¢ã™ã‚‹æœ€å°è·é›¢
     private const float MIN_SAMPLE_DISTANCE = 0.1f;
 
-    // g—p‚·‚éNavMeshSurface
-    [SerializeField, Header("NavMeshİ’è")]
+    // ä½¿ç”¨ã™ã‚‹NavMeshSurface
+    [SerializeField, Header("NavMeshè¨­å®š")]
     private NavMeshSurface m_navMeshSurface;
 
-    // NavMeshã‚ÌˆÊ’u‚ğæ“¾‚·‚éŠî€ˆÊ’u
+    // NavMeshä¸Šã®ä½ç½®ã‚’å–å¾—ã™ã‚‹åŸºæº–ä½ç½®
     [SerializeField]
     private Transform m_navigationOrigin;
 
-    // NavMeshã‚ÌˆÊ’u‚ğŒŸõ‚·‚éÅ‘å‹——£
+    // NavMeshä¸Šã®ä½ç½®ã‚’æ¤œç´¢ã™ã‚‹æœ€å¤§è·é›¢
     [SerializeField, Min(MIN_SAMPLE_DISTANCE)]
     private float m_sampleDistance = 2.0f;
 
@@ -34,7 +34,7 @@ public sealed class BossNavigation : MonoBehaviour
     }
 
     /// <summary>
-    /// ‰Šú‰»‚µ‚Ü‚·B
+    /// åˆæœŸåŒ–ã—ã¾ã™ã€‚
     /// </summary>
     private void Awake()
     {
@@ -45,13 +45,13 @@ public sealed class BossNavigation : MonoBehaviour
     }
 
     /// <summary>
-    /// w’è•ûŒü‚Ö’¼i‚Å‚«‚é‚©Šm”F‚µ‚Ü‚·B
+    /// æŒ‡å®šæ–¹å‘ã¸ç›´é€²ã§ãã‚‹ã‹ç¢ºèªã—ã¾ã™ã€‚
     /// </summary>
-    /// <param name="direction">Šm”F‚·‚é•ûŒüB</param>
-    /// <param name="distance">Šm”F‚·‚é‹——£B</param>
+    /// <param name="direction">ç¢ºèªã™ã‚‹æ–¹å‘ã€‚</param>
+    /// <param name="distance">ç¢ºèªã™ã‚‹è·é›¢ã€‚</param>
     /// <returns>
-    /// trueFw’è•ûŒü‚Ö’¼i‚Å‚«‚Ü‚·B
-    /// falseFw’è•ûŒü‚Ö’¼i‚Å‚«‚Ü‚¹‚ñB
+    /// trueï¼šæŒ‡å®šæ–¹å‘ã¸ç›´é€²ã§ãã¾ã™ã€‚
+    /// falseï¼šæŒ‡å®šæ–¹å‘ã¸ç›´é€²ã§ãã¾ã›ã‚“ã€‚
     /// </returns>
     public bool CanMoveStraight(
         Vector3 direction,
@@ -79,7 +79,7 @@ public sealed class BossNavigation : MonoBehaviour
         NavMeshQueryFilter queryFilter =
             CreateQueryFilter();
 
-        // Œ»İˆÊ’u‚ÉÅ‚à‹ß‚¢NavMeshã‚ÌˆÊ’u‚ğæ“¾‚µ‚Ü‚·B
+        // ç¾åœ¨ä½ç½®ã«æœ€ã‚‚è¿‘ã„NavMeshä¸Šã®ä½ç½®ã‚’å–å¾—ã—ã¾ã™ã€‚
         if (!NavMesh.SamplePosition(
                 m_navigationOrigin.position,
                 out NavMeshHit startHit,
@@ -87,7 +87,7 @@ public sealed class BossNavigation : MonoBehaviour
                 queryFilter))
         {
             Debug.LogWarning(
-                $"Œ»İˆÊ’u•t‹ß‚ÉNavMesh‚ªŒ©‚Â‚©‚è‚Ü‚¹‚ñB" +
+                $"ç¾åœ¨ä½ç½®ä»˜è¿‘ã«NavMeshãŒè¦‹ã¤ã‹ã‚Šã¾ã›ã‚“ã€‚" +
                 $" AgentTypeID: {m_navMeshSurface.agentTypeID}",
                 this);
 
@@ -98,7 +98,7 @@ public sealed class BossNavigation : MonoBehaviour
             startHit.position +
             horizontalDirection * distance;
 
-        // Œ»İˆÊ’u‚©‚ç‘O•û‚Ö’¼i‰Â”\‚©Šm”F‚µ‚Ü‚·B
+        // ç¾åœ¨ä½ç½®ã‹ã‚‰å‰æ–¹ã¸ç›´é€²å¯èƒ½ã‹ç¢ºèªã—ã¾ã™ã€‚
         bool isBlocked = NavMesh.Raycast(
             startHit.position,
             targetPosition,
@@ -109,28 +109,28 @@ public sealed class BossNavigation : MonoBehaviour
     }
 
     /// <summary>
-    /// NavMeshŒŸõğŒ‚ğ¶¬‚µ‚Ü‚·B
+    /// NavMeshæ¤œç´¢æ¡ä»¶ã‚’ç”Ÿæˆã—ã¾ã™ã€‚
     /// </summary>
-    /// <returns>NavMeshŒŸõğŒB</returns>
+    /// <returns>NavMeshæ¤œç´¢æ¡ä»¶ã€‚</returns>
     private NavMeshQueryFilter CreateQueryFilter()
     {
         return new NavMeshQueryFilter
         {
-            // Surface‚Æ“¯‚¶Agent Type‚ğ©“®“I‚Ég—p‚µ‚Ü‚·B
+            // Surfaceã¨åŒã˜Agent Typeã‚’è‡ªå‹•çš„ã«ä½¿ç”¨ã—ã¾ã™ã€‚
             agentTypeID = m_navMeshSurface.agentTypeID,
 
-            // Œ»“_‚Å‚Í‚·‚×‚Ä‚ÌArea‚ğ’Ês‰Â”\‚Æ‚µ‚Ü‚·B
+            // ç¾æ™‚ç‚¹ã§ã¯ã™ã¹ã¦ã®Areaã‚’é€šè¡Œå¯èƒ½ã¨ã—ã¾ã™ã€‚
             areaMask = NavMesh.AllAreas
         };
     }
 
     /// <summary>
-    /// w’è•ûŒü‚Ö’¼i‰Â”\‚ÈÅ‘å‹——£‚ğæ“¾‚µ‚Ü‚·B
+    /// æŒ‡å®šæ–¹å‘ã¸ç›´é€²å¯èƒ½ãªæœ€å¤§è·é›¢ã‚’å–å¾—ã—ã¾ã™ã€‚
     /// </summary>
-    /// <param name="direction">Šm”F‚·‚é•ûŒüB</param>
-    /// <param name="maxDistance">Šm”F‚·‚éÅ‘å‹——£B</param>
-    /// <param name="stopMargin">‹«ŠE‚©‚çŠm•Û‚·‚é’â~—]”’B</param>
-    /// <returns>’¼i‰Â”\‚ÈÅ‘å‹——£B</returns>
+    /// <param name="direction">ç¢ºèªã™ã‚‹æ–¹å‘ã€‚</param>
+    /// <param name="maxDistance">ç¢ºèªã™ã‚‹æœ€å¤§è·é›¢ã€‚</param>
+    /// <param name="stopMargin">å¢ƒç•Œã‹ã‚‰ç¢ºä¿ã™ã‚‹åœæ­¢ä½™ç™½ã€‚</param>
+    /// <returns>ç›´é€²å¯èƒ½ãªæœ€å¤§è·é›¢ã€‚</returns>
     public float GetMaxStraightMoveDistance(
         Vector3 direction,
         float maxDistance,
@@ -158,7 +158,7 @@ public sealed class BossNavigation : MonoBehaviour
         NavMeshQueryFilter queryFilter =
             CreateQueryFilter();
 
-        // Œ»İˆÊ’u‚ÉÅ‚à‹ß‚¢NavMeshã‚ÌˆÊ’u‚ğæ“¾‚µ‚Ü‚·B
+        // ç¾åœ¨ä½ç½®ã«æœ€ã‚‚è¿‘ã„NavMeshä¸Šã®ä½ç½®ã‚’å–å¾—ã—ã¾ã™ã€‚
         if (!NavMesh.SamplePosition(
                 m_navigationOrigin.position,
                 out NavMeshHit startHit,
@@ -166,7 +166,7 @@ public sealed class BossNavigation : MonoBehaviour
                 queryFilter))
         {
             Debug.LogWarning(
-                $"Œ»İˆÊ’u•t‹ß‚ÉNavMesh‚ªŒ©‚Â‚©‚è‚Ü‚¹‚ñB" +
+                $"ç¾åœ¨ä½ç½®ä»˜è¿‘ã«NavMeshãŒè¦‹ã¤ã‹ã‚Šã¾ã›ã‚“ã€‚" +
                 $" AgentTypeID: {m_navMeshSurface.agentTypeID}",
                 this);
 
@@ -177,20 +177,20 @@ public sealed class BossNavigation : MonoBehaviour
             startHit.position +
             horizontalDirection * maxDistance;
 
-        // Å‘å‹——£‚Ü‚Å‚Ì’¼üã‚ÉNavMesh‹«ŠE‚ª‚ ‚é‚©Šm”F‚µ‚Ü‚·B
+        // æœ€å¤§è·é›¢ã¾ã§ã®ç›´ç·šä¸Šã«NavMeshå¢ƒç•ŒãŒã‚ã‚‹ã‹ç¢ºèªã—ã¾ã™ã€‚
         bool isBlocked = NavMesh.Raycast(
             startHit.position,
             targetPosition,
             out NavMeshHit hit,
             queryFilter);
 
-        // Å‘å‹——£‚Ü‚Å’¼i‚Å‚«‚éê‡‚Í‚»‚Ì‚Ü‚Ü•Ô‚µ‚Ü‚·B
+        // æœ€å¤§è·é›¢ã¾ã§ç›´é€²ã§ãã‚‹å ´åˆã¯ãã®ã¾ã¾è¿”ã—ã¾ã™ã€‚
         if (!isBlocked)
         {
             return maxDistance;
         }
 
-        // ŠJn’n“_‚©‚çÕ“Ë’n“_‚Ü‚Å‚Ì…•½•ûŒü‚Ì‹——£‚ğæ“¾‚µ‚Ü‚·B
+        // é–‹å§‹åœ°ç‚¹ã‹ã‚‰è¡çªåœ°ç‚¹ã¾ã§ã®æ°´å¹³æ–¹å‘ã®è·é›¢ã‚’å–å¾—ã—ã¾ã™ã€‚
         Vector3 toHit =
             hit.position - startHit.position;
 
@@ -199,7 +199,7 @@ public sealed class BossNavigation : MonoBehaviour
                 toHit,
                 horizontalDirection);
 
-        // NavMesh‹«ŠE‚¬‚è‚¬‚è‚Å’â~‚µ‚È‚¢‚æ‚¤‚É—]”’‚ğŠm•Û‚µ‚Ü‚·B
+        // NavMeshå¢ƒç•Œãã‚Šãã‚Šã§åœæ­¢ã—ãªã„ã‚ˆã†ã«ä½™ç™½ã‚’ç¢ºä¿ã—ã¾ã™ã€‚
         return Mathf.Clamp(
             movableDistance - Mathf.Max(0.0f, stopMargin),
             0.0f,
@@ -218,20 +218,20 @@ public sealed class BossNavigation : MonoBehaviour
         }
     }
 
-    // Footprint‚ªNavMesh“à‚É‚ ‚é‚Æ‚İ‚È‚·‹–—e‹——£
+    // FootprintãŒNavMeshå†…ã«ã‚ã‚‹ã¨ã¿ãªã™è¨±å®¹è·é›¢
     private const float FOOTPRINT_NAVMESH_TOLERANCE = 0.1f;
-    // NavMesh“à‘¤•ûŒü‚ğ’Tõ‚·‚éÅ‘å‹——£
+    // NavMeshå†…å´æ–¹å‘ã‚’æ¢ç´¢ã™ã‚‹æœ€å¤§è·é›¢
     [SerializeField, Min(MIN_SAMPLE_DISTANCE)]
     private float m_insideDirectionSampleDistance = 10.0f;
 
     /// <summary>
-    /// Footprint‚ªNavMesh‚©‚ç‚Í‚İo‚µ‚Ä‚¢‚éê‡‚Ì“à‘¤•ûŒü‚ğæ“¾‚µ‚Ü‚·B
+    /// FootprintãŒNavMeshã‹ã‚‰ã¯ã¿å‡ºã—ã¦ã„ã‚‹å ´åˆã®å†…å´æ–¹å‘ã‚’å–å¾—ã—ã¾ã™ã€‚
     /// </summary>
-    /// <param name="footprint">Šm”F‚·‚éƒ{ƒX‚ÌNavMeshè—L”ÍˆÍB</param>
-    /// <param name="insideDirection">NavMesh“à‘¤‚ğŒü‚­•ûŒüB</param>
+    /// <param name="footprint">ç¢ºèªã™ã‚‹ãƒœã‚¹ã®NavMeshå æœ‰ç¯„å›²ã€‚</param>
+    /// <param name="insideDirection">NavMeshå†…å´ã‚’å‘ãæ–¹å‘ã€‚</param>
     /// <returns>
-    /// trueF“à‘¤•ûŒü‚ğæ“¾‚Å‚«‚Ü‚µ‚½B
-    /// falseFFootprint‚ªNavMesh“àA‚Ü‚½‚Í•ûŒü‚ğæ“¾‚Å‚«‚Ü‚¹‚ñ‚Å‚µ‚½B
+    /// trueï¼šå†…å´æ–¹å‘ã‚’å–å¾—ã§ãã¾ã—ãŸã€‚
+    /// falseï¼šFootprintãŒNavMeshå†…ã€ã¾ãŸã¯æ–¹å‘ã‚’å–å¾—ã§ãã¾ã›ã‚“ã§ã—ãŸã€‚
     /// </returns>
     public bool TryGetNavMeshInsideDirection(
         BossNavMeshFootprint footprint,
@@ -260,8 +260,8 @@ public sealed class BossNavigation : MonoBehaviour
 
         foreach (Vector3 corner in corners)
         {
-            // “à‘¤•ûŒü‚ğ‹‚ß‚é‚½‚ßA’Êí‚æ‚èL‚¢”ÍˆÍ‚©‚ç
-            // ÅŠñ‚è‚ÌNavMeshˆÊ’u‚ğæ“¾‚·‚é
+            // å†…å´æ–¹å‘ã‚’æ±‚ã‚ã‚‹ãŸã‚ã€é€šå¸¸ã‚ˆã‚Šåºƒã„ç¯„å›²ã‹ã‚‰
+            // æœ€å¯„ã‚Šã®NavMeshä½ç½®ã‚’å–å¾—ã™ã‚‹
             if (!NavMesh.SamplePosition(
                     corner,
                     out NavMeshHit hit,
@@ -276,7 +276,7 @@ public sealed class BossNavigation : MonoBehaviour
 
             difference.y = 0.0f;
 
-            // NavMeshã‚É‚ ‚é“_‚Í•ûŒüŒvZ‚Ég—p‚µ‚È‚¢
+            // NavMeshä¸Šã«ã‚ã‚‹ç‚¹ã¯æ–¹å‘è¨ˆç®—ã«ä½¿ç”¨ã—ãªã„
             if (difference.sqrMagnitude <=
                 FOOTPRINT_NAVMESH_TOLERANCE *
                 FOOTPRINT_NAVMESH_TOLERANCE)
@@ -305,12 +305,12 @@ public sealed class BossNavigation : MonoBehaviour
     }
 
     /// <summary>
-    /// Œ»İ‚ÌFootprint‚ªNavMesh“à‚Éû‚Ü‚Á‚Ä‚¢‚é‚©Šm”F‚µ‚Ü‚·B
+    /// ç¾åœ¨ã®FootprintãŒNavMeshå†…ã«åã¾ã£ã¦ã„ã‚‹ã‹ç¢ºèªã—ã¾ã™ã€‚
     /// </summary>
-    /// <param name="footprint">Šm”F‚·‚éè—L”ÍˆÍB</param>
+    /// <param name="footprint">ç¢ºèªã™ã‚‹å æœ‰ç¯„å›²ã€‚</param>
     /// <returns>
-    /// trueFFootprint‘S‘Ì‚ªNavMesh“à‚Å‚·B
-    /// falseFNavMeshŠO‚Öo‚Ä‚¢‚Ü‚·B
+    /// trueï¼šFootprintå…¨ä½“ãŒNavMeshå†…ã§ã™ã€‚
+    /// falseï¼šNavMeshå¤–ã¸å‡ºã¦ã„ã¾ã™ã€‚
     /// </returns>
     public bool IsFootprintInsideNavMesh(
         BossNavMeshFootprint footprint)
@@ -325,15 +325,15 @@ public sealed class BossNavigation : MonoBehaviour
     }
 
     /// <summary>
-    /// w’èPose‚ÅFootprint‚ªNavMesh“à‚Éû‚Ü‚é‚©Šm”F‚µ‚Ü‚·B
+    /// æŒ‡å®šPoseã§FootprintãŒNavMeshå†…ã«åã¾ã‚‹ã‹ç¢ºèªã—ã¾ã™ã€‚
     /// </summary>
-    /// <param name="footprint">Šm”F‚·‚éè—L”ÍˆÍB</param>
-    /// <param name="poseOrigin">ˆÚ“®Šî€TransformB</param>
-    /// <param name="position">—\‘ªˆÊ’uB</param>
-    /// <param name="rotation">—\‘ª‰ñ“]B</param>
+    /// <param name="footprint">ç¢ºèªã™ã‚‹å æœ‰ç¯„å›²ã€‚</param>
+    /// <param name="poseOrigin">ç§»å‹•åŸºæº–Transformã€‚</param>
+    /// <param name="position">äºˆæ¸¬ä½ç½®ã€‚</param>
+    /// <param name="rotation">äºˆæ¸¬å›è»¢ã€‚</param>
     /// <returns>
-    /// trueFFootprint‘S‘Ì‚ªNavMesh“à‚Å‚·B
-    /// falseFNavMeshŠO‚Öo‚Ä‚¢‚Ü‚·B
+    /// trueï¼šFootprintå…¨ä½“ãŒNavMeshå†…ã§ã™ã€‚
+    /// falseï¼šNavMeshå¤–ã¸å‡ºã¦ã„ã¾ã™ã€‚
     /// </returns>
     public bool IsFootprintInsideNavMesh(
         BossNavMeshFootprint footprint,
@@ -341,49 +341,75 @@ public sealed class BossNavigation : MonoBehaviour
         Vector3 position,
         Quaternion rotation)
     {
-        if (footprint == null ||
-            poseOrigin == null)
+        return IsFootprintInsideNavMesh(footprint, poseOrigin, position, rotation, out _, false);
+    }
+
+    /// <summary>å…ƒã®å æœ‰ç¯„å›²åˆ¤å®šã¨åŒæ™‚ã«ã€ä»»æ„ã§æœ€åˆã®å¤±æ•—é ‚ç‚¹ã‚’å–å¾—ã—ã¾ã™ã€‚</summary>
+    /// <param name="footprint">ç¢ºèªã™ã‚‹å æœ‰ç¯„å›²ã€‚</param>
+    /// <param name="poseOrigin">ç§»å‹•åŸºæº–Transformã€‚</param>
+    /// <param name="position">äºˆæ¸¬ä½ç½®ã€‚</param>
+    /// <param name="rotation">äºˆæ¸¬å›è»¢ã€‚</param>
+    /// <param name="reason">è©³ç´°ãªæ‹’å¦ç†ç”±ã€‚</param>
+    /// <param name="includeDetails">è©³ç´°æ–‡å­—åˆ—ã‚’ç”Ÿæˆã™ã‚‹ã‹ã€‚</param>
+    /// <returns>trueï¼šå…¨é ‚ç‚¹ãŒNavMeshå†…ã§ã™ã€‚falseï¼šç¯„å›²å¤–ã¾ãŸã¯å‚ç…§ä¸è¶³ã§ã™ã€‚</returns>
+    public bool IsFootprintInsideNavMesh(BossNavMeshFootprint footprint, Transform poseOrigin,
+        Vector3 position, Quaternion rotation, out string reason, bool includeDetails)
+    {
+        reason = string.Empty;
+        if (footprint == null || poseOrigin == null)
         {
+            if (includeDetails) reason = $"Footprint={footprint != null}, PoseOrigin={poseOrigin != null}";
             return false;
         }
 
         return AreFootprintCornersInsideNavMesh(
-            footprint.GetWorldCorners(
-                poseOrigin,
-                position,
-                rotation));
+            footprint.GetWorldCorners(poseOrigin, position, rotation), out reason, includeDetails);
     }
 
     /// <summary>
-    /// Footprint‚ÌŠe’¸“_‚ªNavMesh“à‚É‚ ‚é‚©Šm”F‚µ‚Ü‚·B
+    /// Footprintã®å„é ‚ç‚¹ãŒNavMeshå†…ã«ã‚ã‚‹ã‹ç¢ºèªã—ã¾ã™ã€‚
     /// </summary>
-    /// <param name="corners">Šm”F‚·‚é’¸“_B</param>
+    /// <param name="corners">ç¢ºèªã™ã‚‹é ‚ç‚¹ã€‚</param>
     /// <returns>
-    /// trueF‘S’¸“_‚ªNavMesh“à‚Å‚·B
-    /// falseFNavMeshŠO‚Ì’¸“_‚ª‚ ‚è‚Ü‚·B
+    /// trueï¼šå…¨é ‚ç‚¹ãŒNavMeshå†…ã§ã™ã€‚
+    /// falseï¼šNavMeshå¤–ã®é ‚ç‚¹ãŒã‚ã‚Šã¾ã™ã€‚
     /// </returns>
     private bool AreFootprintCornersInsideNavMesh(
         Vector3[] corners)
     {
+        return AreFootprintCornersInsideNavMesh(corners, out _, false);
+    }
+
+    /// <summary>åŒä¸€ã®åˆ¤å®šå‡¦ç†ã§è¨ºæ–­ç”¨ã®å¤±æ•—æƒ…å ±ã‚’å–å¾—ã—ã¾ã™ã€‚</summary>
+    /// <param name="corners">ãƒ¯ãƒ¼ãƒ«ãƒ‰åº§æ¨™ã®åº•é¢é ‚ç‚¹ã€‚</param>
+    /// <param name="reason">æœ€åˆã«å¤±æ•—ã—ãŸç†ç”±ã€‚</param>
+    /// <param name="includeDetails">è©³ç´°æ–‡å­—åˆ—ã‚’ç”Ÿæˆã™ã‚‹ã‹ã€‚</param>
+    /// <returns>trueï¼šå…¨é ‚ç‚¹ãŒç¯„å›²å†…ã€‚falseï¼šç¯„å›²å¤–ã¾ãŸã¯å‚ç…§ä¸è¶³ã€‚</returns>
+    private bool AreFootprintCornersInsideNavMesh(Vector3[] corners, out string reason, bool includeDetails)
+    {
+        reason = string.Empty;
         if (m_navMeshSurface == null ||
             corners == null ||
             corners.Length == 0)
         {
+            if (includeDetails) reason = $"NavMeshSurface={m_navMeshSurface != null}, CornerCount={corners?.Length ?? 0}";
             return false;
         }
 
         NavMeshQueryFilter queryFilter =
             CreateQueryFilter();
 
-        foreach (Vector3 corner
-                 in corners)
+        for (int index = 0; index < corners.Length; ++index)
         {
+            Vector3 corner = corners[index];
             if (!NavMesh.SamplePosition(
                     corner,
                     out NavMeshHit hit,
                     m_sampleDistance,
                     queryFilter))
             {
+                if (includeDetails)
+                    reason = $"Corner[{index}] World={corner}, æŠ•å½±å¤±æ•—, SampleDistance={m_sampleDistance:F3}, AgentType={queryFilter.agentTypeID}, AreaMask={queryFilter.areaMask}";
                 return false;
             }
 
@@ -398,6 +424,8 @@ public sealed class BossNavigation : MonoBehaviour
                 FOOTPRINT_NAVMESH_TOLERANCE *
                 FOOTPRINT_NAVMESH_TOLERANCE)
             {
+                if (includeDetails)
+                    reason = $"Corner[{index}] World={corner}, Projected={hit.position}, HorizontalDistance={difference.magnitude:F3}/{FOOTPRINT_NAVMESH_TOLERANCE:F3}m, SampleDistance={m_sampleDistance:F3}, AgentType={queryFilter.agentTypeID}, AreaMask={queryFilter.areaMask}";
                 return false;
             }
         }
