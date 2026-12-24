@@ -17,7 +17,7 @@ Idle → 地上行動選択
 
 | 配置先 | 追加・確認対象 | 内容 |
 | --- | --- | --- |
-| Phase2Root | S2P2BossGroundReferences **追加** | 地上行動Asset・波Prefab・Event Receiver。履歴表示あり |
+| Phase2Root | S2P2BossGroundReferences **追加** | 地上行動Asset・波パラメータ・表示方式・Event Receiver。履歴表示あり |
 | Phase2Root | S2P2BossReferences | 既存のState/Decision/Animation Parameters、弱点4本、StompWaveOriginFL/FR |
 | Phase2Root | BossPhaseReferences | Player Transform、NavMeshSurface、NavMeshFootprint、GroundCollider |
 | Phase2Root | S2P2BossWeakCableObjective / InterruptCoordinator | 工程1の登録をそのまま使用 |
@@ -114,14 +114,16 @@ Animatorに上記の名前のInt（ActionPhase）と区間更新Trigger（Action
 
 既存の `S2P2BossAttackSettings` に種類→AttackIdentifier、`S2BossPhaseAttackSettingsProvider` に攻撃ID→Hitbox Group→ダメージの対応を登録します。攻撃設定が成立しない場合、当たり判定と波を開始しません。従来のS1アニメーションイベントは変更しません。
 
-## 5. 独立衝撃波Prefab
+## 5. 独立衝撃波の設定
+
+表示方式は `S2P2BossGroundReferences` →「踏みつけ波 · 表示方式」から選択します。
 
 1. Create > Game > Combat > Ground Shockwave Parameters で `SO_S2P2_StompWaveParameters` を作成。
-2. スケール(1,1,1)の空GameObject `PF_GroundShockwave_Stomp` にGroundShockwaveを追加（Rigidbodyは自動追加）。RootはActive、Rigidbodyはkinematic、重力OFF。
-3. ParametersにAssetを設定。Prefab化し、GroundReferencesの踏みつけ波Prefabに登録。
-4. VFXを用意できたらPrefabの子に配置し、任意のVisualに登録。VisualはRadiusに応じXZスケールする簡易接続です。Visual Reference Radiusは元VFXの半径。VFX Graph等で別制御する場合は `Radius` / `RadiusChanged` / `ExpansionFinished` を使用。ParticleSystemの発生終了はParticles配列を登録して制御できます。
-5. AttackIdentifierとプレイヤーHurtboxのLayer、判定自身のLayer、ダメージを指定。Layer Collision Matrixが衝突を許可していることも確認。ダメージ初期値0はわざと未設定扱いです。
-6. Prefabには手動のリングColliderを置く必要なし。ランタイムに台形柱Convex MeshColliderを分割生成し、最大半径の形状を基に位置とスケールのみ変化させます。中央は中空で、分割数が少ない場合や小半径では形状が近似になります。1波ごとにメッシュを生成し、波完了時に破棄します（プールは後工程で検討）。
+2. GroundReferences の「波パラメータAsset（直接指定）」に登録します。既存PrefabにAssetを設定済みの場合は未設定でも継承されます。直接指定が優先です。
+3. 素材未完成の場合は **生成メッシュ（Prefab不要）** を選びます。Materialを指定しなければ内蔵Unlitで表示します。
+4. 既存の波Prefabを半径に同期する場合は「Prefab（直接制御・半径同期）」を選び、Visual子Transformを接続します。
+5. 既存エフェクト基盤を使用する場合は「Prefab（既存EffectEmitter）」を選び、EffectIdとEffectCatalogを設定します。
+6. 波の当たり判定・形状・速度・寿命は全方式で共通です。必須攻撃設定の不備は攻撃を開始せず、表示設定の不備だけなら警告を出して生成メッシュに切り替えます。
 
 | 項目 | 仮初期値 |
 | --- | --- |
@@ -132,7 +134,9 @@ Animatorに上記の名前のInt（ActionPhase）と区間更新Trigger（Action
 | 余韻 | 1s |
 | Damage / AttackIdentifier / TargetLayers | 要設定 |
 
-波は最大半径を1物理ステップ保持した後に判定を止め、VFX余韻の後に消滅します。踏みつけStateはこの消滅を待ち、再生中の反復クリップ末端からEndへ移ります。波側の対象別無敵時間や再ヒット履歴は作っていません。既存AttackHitboxの連続判定経由でPlayerの無敵処理を使います。分割境界の重複判定、波速度がFixedUpdate間隔に対して大きいときのすり抜けをPlay Modeで確認。設定値は仮値のため実ステージの寸法に合わせて調整してください。壁による遮蔽・複数波の通電・音声ハンドル/実VFX素材の接続は工程5で扱います。
+詳細な方式別設定・EffectCatalog登録・フォールバックの確認方法は [P2_GroundShockwave_Visual_Setup.md](P2_GroundShockwave_Visual_Setup.md) を参照してください。
+
+波は最大半径を1物理ステップ保持した後に判定を止め、設定された余韻の後に消滅します。踏みつけStateはこの消滅を待ち、再生中の反復クリップ末端からEndへ移ります。波側の対象別無敵時間や再ヒット履歴は作っていません。既存AttackHitboxの連続判定経由でPlayerの無敵処理を使います。分割境界の重複判定、波速度がFixedUpdate間隔に対して大きいときのすり抜けをPlay Modeで確認してください。
 
 ## 6. Behavior Graph
 
@@ -160,6 +164,8 @@ Ground Stompノードは調停器のチケットでTurn / StompApproach / Stomp�
 | Playerが動く / NavMesh境界 | 途中で通常停止せず、次の区間を安全検証。到達できない場合は再評価 |
 | FL/FRへのPlayer相対位置 | 専用踏みつけを選択、同値の場合は交互 |
 | 波拡大 / 余韻 / Loop末端 | 完了までStompLoop、波消滅後の区間末端でEnd |
+| 波の表示Prefabなし（生成メッシュ） | Assetから独立波を生成し、判定と同じリングが見える |
+| EffectId未登録 / Visual未設定 | 警告を出して生成メッシュに切り替え、踏みつけは継続 |
 | 波発生直後に弱点切断 | 本体のみのけ反り。波は独立して継続 |
 | 複数分割に同時接触 | Player無敵時間が再ヒットを管理していること |
 | 不正なTrigger/監視State/Curve/攻撃ID | 失敗として復帰し、判定が残らないこと |

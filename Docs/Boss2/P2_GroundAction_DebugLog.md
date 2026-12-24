@@ -64,7 +64,7 @@ Idle → 旋回 → 接近 → 踏みつけの各StateとAnimator区間を、Con
 | Footprint | 占有範囲NGの頂点番号・ワールド座標・NavMesh投影位置・水平誤差と許容値、AgentType・AreaMask |
 | Motion | 待機が長引く理由（実時間1秒間隔）、Watchdog、FixedTickの終端姿勢提出、区間停止時の状態 |
 | Attack Event | 受信有無、購読の有無、StateHash、受付条件、Hitboxの有効化・解除・重複抑制 |
-| Shockwave | 波Prefabの検証結果、選択された脚の発生地点、波生成結果、重複着地イベントの無視 |
+| Shockwave | 波パラメータの検証結果、要求／実際の表示方式、表示不備、選択された脚の発生地点、波生成結果、重複着地イベントの無視 |
 | Settings | Play開始または対象シーンロード時に実参照・監視レイヤーのControllerのState名/Hash/Tag・全Transition・条件・HasExitTime・Duration・Override・必要Trigger/Stateの不足を記録 |
 
 基本的には状態・監視結果が変わった時点と区間末端のみ記録します。毎Updateの距離や時刻を連続表示する機能ではありません。Graph選択等が再実行される場合は、試行ごとにログが出ます。Stateの「完了条件成立」と「停止処理」は成功確定ではありません。最終結果はCoordinatorのチケット状態とGraph/Stompの結果を参照してください。
@@ -100,7 +100,9 @@ Settingsには監視レイヤー内の各StateのフルパスとHash、それぞ
 
 ### 踏みつけ衝撃波の確認
 
-P2 References Inspectorの「踏みつけ波発生地点 · 必須」にFL・FRの両方を登録します。Ground Referencesまたは波Prefab InspectorでParameters未設定、Root Scale、Visual子Transform、形状・攻撃設定の最初の失敗理由を確認できます。
+P2 References Inspectorの「踏みつけ波発生地点 · 必須」にFL・FRの両方を登録します。Ground Referencesで波パラメータAsset（旧Prefabからの引継ぎも可能）と表示方式を設定します。必須の形状・攻撃設定不備のみ踏みつけを中止します。PrefabやVisualが未設定、EffectEmitterの再生に失敗・早期終了した場合は `[GroundShockwave]` の警告を記録し、生成メッシュへ切り替えます。
+
+Shockwaveログの `Requested` と `Actual` を比較すると、着地時の表示切替を確認できます。Settingsの波設定スナップショットには表示方式・Asset・Prefab・EffectId・Emitter・Materialが出力されます。拡大途中の切替は警告とGround Referencesの実行中表示で確認できます。方式の設定は [P2_GroundShockwave_Visual_Setup.md](P2_GroundShockwave_Visual_Setup.md) を参照してください。
 
 ## 4. Play Mode確認項目
 

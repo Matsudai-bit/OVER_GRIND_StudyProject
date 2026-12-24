@@ -29,13 +29,17 @@ public sealed class GroundShockwaveEditor : Editor
 
         serializedObject.ApplyModifiedProperties();
         var wave = (GroundShockwave)target;
-        EditorUi.Status(wave.TryValidate(out string error) ? "Prefab設定OK" : error,
-            string.IsNullOrEmpty(error) ? Tone.SUCCESS : Tone.ERROR);
+        if (!wave.TryValidate(out string error))
+            EditorUi.Status(error, Tone.ERROR);
+        else if (!wave.TryValidateDirectVisual(out string warning))
+            EditorUi.Status(warning + " 実行時は生成メッシュへ切り替えます。", Tone.WARNING);
+        else EditorUi.Status("Prefab設定OK", Tone.SUCCESS);
 
         m_help = EditorGUILayout.Foldout(m_help, "使い方 / 注意事項", true);
         if (m_help) EditorUi.ManualSection("設定方法", Tone.BASIC,
             "RootのLocal Scaleは(1, 1, 1)にします。",
-            "VisualはRoot自身でなく子Transformを指定します。未設定でも判定は生成できます。",
+            "VisualはRoot自身でなく子Transformを指定します。未設定でも生成メッシュへ切り替えて判定を生成します。",
+            "GroundReferencesで生成メッシュや既存EffectEmitterを選択する場合、このPrefabは不要です。",
             "波パラメータAssetを選択すると形状・攻撃設定を編集できます。");
     }
 }

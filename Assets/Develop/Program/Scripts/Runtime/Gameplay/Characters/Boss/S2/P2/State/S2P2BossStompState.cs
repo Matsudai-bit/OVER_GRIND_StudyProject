@@ -44,20 +44,25 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
         m_set = Parameters.GetStomp(m_leg);
         TraceInfo($"選択脚={m_leg}, 攻撃={m_attackType}, 波Origin={(m_origin != null ? m_origin.name : "未設定")}");
 
-        // 波のPrefabと各アニメーション区間を検証します。
+        // 当たり判定に必須な設定と視覚表現の警告を区別します。
         string waveError = null;
-        if (m_origin == null || m_ground.StompWavePrefab == null || m_set == null ||
-            m_set.Start == null || m_set.Loop == null || m_set.End == null ||
-            !m_ground.StompWavePrefab.TryValidate(out waveError))
+        string visualWarning = null;
+        if (m_origin == null || m_set == null || m_set.Start == null || m_set.Loop == null || m_set.End == null ||
+            !m_ground.TryValidateStompWave(m_phaseRefs.EffectEmitter, out waveError, out visualWarning))
         {
-            Debug.LogError("[S2P2 Stomp] 波Prefab・発生Transform・クリップ設定を確認してください。", Owner);
+            Debug.LogError("[S2P2 Stomp] 波パラメータ・発生Transform・クリップ設定を確認してください。", Owner);
             return RejectStart($"波または脚別設定が不正: Origin={m_origin != null}, " +
-                $"Prefab={m_ground.StompWavePrefab != null}, START={m_set?.Start != null}, " +
+                $"Parameters={m_ground.StompWaveParameters != null}, START={m_set?.Start != null}, " +
                 $"LOOP={m_set?.Loop != null}, END={m_set?.End != null}, 波検証={waveError ?? "未実施"}");
         }
 
+        // 表示不備は着地時に生成メッシュで補完します。Stateを失敗にしません。
         S2P2GroundActionLog.Detail(Owner, S2P2GroundDiagnosticCategory.SHOCKWAVE, "Shockwave",
-            $"Prefab検証成功: {m_ground.StompWavePrefab.name}, Origin={m_origin.name}, Position={m_origin.position}");
+            $"波設定検証成功: Mode={m_ground.StompWaveVisualMode}, Parameters={m_ground.StompWaveParameters.name}, " +
+            $"Origin={m_origin.name}, Position={m_origin.position}, VisualWarning={visualWarning}");
+        if (!string.IsNullOrEmpty(visualWarning))
+            S2P2GroundActionLog.Detail(Owner, S2P2GroundDiagnosticCategory.SHOCKWAVE, "Shockwave",
+                $"表示設定の警告（着地時は生成メッシュを使用）: {visualWarning}", true);
 
         // 開始区間を再生できた場合だけ踏みつけ履歴を更新します。
         m_phase = S2P2GroundAnimationPhase.START;
@@ -90,12 +95,11 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
         TraceInfo($"着地イベント受信: {type}, 波発生位置={m_origin.position}");
 
         // ボスStateとは独立した波を生成し、開始できなかった場合は破棄します。
-        m_wave = Object.Instantiate(m_ground.StompWavePrefab, m_origin.position, Quaternion.identity);
-        if (!m_wave.TryBegin())
+        if (!m_ground.TrySpawnStompWave(m_origin.position, m_phaseRefs.EffectEmitter, out m_wave, out string error))
         {
-            Object.Destroy(m_wave.gameObject);
             m_waveFailed = true;
-            TraceWarning("衝撃波開始失敗: TryBegin=false");
+            Debug.LogError($"[S2P2 Stomp] 衝撃波開始失敗: {error}", Owner);
+            TraceWarning($"衝撃波開始失敗: {error}");
             return;
         }
 
@@ -103,7 +107,8 @@ public sealed class S2P2BossStompState : S2P2GroundStateBase<S2P2BossStompState>
         m_ground.TrackWave(m_wave);
         TraceInfo("衝撃波生成成功");
         S2P2GroundActionLog.Detail(Owner, S2P2GroundDiagnosticCategory.SHOCKWAVE, "Shockwave",
-            $"波生成成功: Instance={m_wave.GetInstanceID()}, Position={m_origin.position}");
+            $"波生成成功: Instance={m_wave.GetInstanceID()}, Position={m_origin.position}, " +
+            $"Requested={m_ground.StompWaveVisualMode}, Actual={m_wave.ActiveVisualMode}");
     }
 
     /// <summary>波の発生・完了状態に応じて反復または復帰区間へ進みます。</summary>

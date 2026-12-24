@@ -80,9 +80,15 @@ internal static class S2P2GroundSettingsSnapshotEditor
 
         // 波Prefabとパラメータを実際の検証関数で確認します。
         var wave = ground.StompWavePrefab;
-        if (wave == null) Write(ground, "StompWavePrefab未設定", true);
-        else if (!wave.TryValidate(out string error)) Write(ground, $"Wave={wave.name}: {error}", true);
-        else Write(ground, $"Wave={wave.name}: 設定検証OK");
+        var waveParameters = ground.StompWaveParameters;
+        Write(ground, $"Wave設定: Mode={ground.StompWaveVisualMode}, Parameters={NameOf(waveParameters)}, " +
+            $"Prefab={NameOf(wave)}, EffectId={ground.StompWaveEffectId}, Emitter={NameOf(phase?.EffectEmitter)}, " +
+            $"MeshMaterial={NameOf(ground.StompWaveMeshMaterial)}");
+        if (!ground.TryValidateStompWave(phase?.EffectEmitter, out string error, out string warning))
+            Write(ground, $"Wave必須設定NG: {error}", true);
+        else if (!string.IsNullOrEmpty(warning))
+            Write(ground, $"Wave表示警告（生成メッシュへ切替可能）: {warning}", true);
+        else Write(ground, "Wave設定検証OK");
 
         var animation = references?.AnimationParameters;
         var state = references?.StateParameters;
