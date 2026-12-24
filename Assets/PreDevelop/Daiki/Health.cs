@@ -1,3 +1,4 @@
+using CameraShakeSystem;
 using System;
 using UnityEngine;
 
@@ -22,11 +23,9 @@ public sealed class Health : MonoBehaviour, IDamageable
     private HealthValueParameterAsset m_healthValueParameterAsset;
 
     [Header("Camera Shake Settings")]
-    [SerializeField, Header("被弾時の振動プリセット")]
-    private ShakePreset m_damageShakePreset;
+    [SerializeField, Tooltip("trueの場合はこのオブジェクトの位置から3D距離減衰付きで揺らします")]
+    private bool m_use3DShake = true;
 
-    [SerializeField, Header("死亡時の振動プリセット")]
-    private ShakePreset m_deathShakePreset;
 
     // 初期化が完了しているか
     private bool m_isInitialized;
@@ -79,12 +78,7 @@ public sealed class Health : MonoBehaviour, IDamageable
             return;
         }
 
-        // 被弾時のカメラ振動を実行
-        if (CameraShakeManager.Instance != null && m_damageShakePreset != null)
-        {
-            CameraShakeManager.Instance.Play(m_damageShakePreset, transform.position);
-        }
-
+        int previousHealth = m_currentHealth;
         SetCurrentHealth(m_currentHealth - damage);
     }
 
@@ -217,13 +211,27 @@ public sealed class Health : MonoBehaviour, IDamageable
 
         if (wasAlive && IsDead)
         {
-            // 死亡時のカメラ振動を実行
-            if (CameraShakeManager.Instance != null && m_deathShakePreset != null)
-            {
-                CameraShakeManager.Instance.Play(m_deathShakePreset, transform.position);
-            }
-
             Died?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// 指定されたプリセットのカメラ振動を再生します。
+    /// </summary>
+    private void PlayShake(CameraShakePreset preset)
+    {
+        if (preset == null || CameraShakeManager.Instance == null)
+        {
+            return;
+        }
+
+        if (m_use3DShake)
+        {
+            CameraShakeManager.Instance.Play3DAtPosition(preset, transform.position);
+        }
+        else
+        {
+            CameraShakeManager.Instance.Play2D(preset);
         }
     }
 

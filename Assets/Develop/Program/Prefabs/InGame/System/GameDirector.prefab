@@ -153,7 +153,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GameDirector
   m_bgmPlayer: {fileID: 0}
-  m_saveDataController: {fileID: 4586372912370693675}
+  m_playerDiedEvent: {fileID: 0}
   m_resultTimeModel: {fileID: 0}
   m_resultRankModel: {fileID: 0}
   m_resultRetryModel: {fileID: 0}
@@ -168,7 +168,6 @@ MonoBehaviour:
   m_introSequenceAsset_PlayerSpawn: {fileID: 11400000, guid: 5c347e1836ce3234f95442b154b4033c, type: 2}
   m_gameFlowStateChangedEvent: {fileID: 11400000, guid: 3c24164873d50a4479bdb3f6441eb8b1, type: 2}
   m_gameplaySequenceChangedEvent: {fileID: 11400000, guid: c19d0671df7fde64196577670e2de7ef, type: 2}
-  m_playerHealth: {fileID: 0}
   m_bossPhaseController: {fileID: 0}
   m_stageSceneContext: {fileID: 11400000, guid: 68aee590d64e33541bfc28f5095591a1, type: 2}
   m_stageCheckpointController: {fileID: 9072200169802392018}
@@ -407,7 +406,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 734408da4e186084f93f198e02228b1d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GameFlowController
-  m_initialState: 1
+  m_initialState: 2
   m_stateChangedEvent: {fileID: 11400000, guid: 3c24164873d50a4479bdb3f6441eb8b1, type: 2}
 --- !u!1 &7706326280041637164
 GameObject:
@@ -512,17 +511,6 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: fc371cf1c25f1634ea540cd4e3321c1e, type: 3}
---- !u!114 &4586372912370693675 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 4724807543993913213, guid: fc371cf1c25f1634ea540cd4e3321c1e, type: 3}
-  m_PrefabInstance: {fileID: 9095004812952729942}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 0bf1c5705b78d664eb568da61b40efd4, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::SaveDataController
 --- !u!4 &7102010090680082352 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 2069573611344766694, guid: fc371cf1c25f1634ea540cd4e3321c1e, type: 3}
