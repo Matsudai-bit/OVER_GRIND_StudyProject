@@ -187,6 +187,55 @@ Transform:
   - {fileID: 1084582845712614893}
   m_Father: {fileID: 1024352313}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &24777214
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 24777216}
+  - component: {fileID: 24777215}
+  m_Layer: 0
+  m_Name: Global Volume
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &24777215
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 24777214}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 172515602e62fb746b5d573b38a5fe58, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Core.Runtime::UnityEngine.Rendering.Volume
+  m_IsGlobal: 1
+  priority: 200
+  blendDistance: 0
+  weight: 1
+  sharedProfile: {fileID: 11400000, guid: 5da0f7040a331d14ea042aa204859dfa, type: 2}
+--- !u!4 &24777216
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 24777214}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -55.088352, y: 0.19400549, z: 25.562895}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!43 &60661889
 Mesh:
   m_ObjectHideFlags: 8
@@ -2906,6 +2955,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 415096441624393917, guid: 92ea8cb45f2dda345a057b00e7861af3, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1151573615}
+    - targetCorrespondingSourceObject: {fileID: 415096441624393917, guid: 92ea8cb45f2dda345a057b00e7861af3, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1151573646}
     - targetCorrespondingSourceObject: {fileID: 8394686957764197884, guid: 92ea8cb45f2dda345a057b00e7861af3, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1132154041}
@@ -12423,6 +12475,37 @@ MonoBehaviour:
   m_landingBlastRadius: 3.8
   m_landingBlastStrength: 13
   m_landingDensityClear: 0.75
+--- !u!114 &1151573646
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1151573606}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 38aa7a5601ec8fa4587b4ad165ec1f44, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerWaterRippleEmitter
+  m_playerMonitor: {fileID: 0}
+  m_simulator: {fileID: 0}
+  m_footTransforms: []
+  m_suppressWhileRailed: 1
+  m_footContactHeightThreshold: 0.35
+  m_footBelowSurfaceLimit: 1
+  m_wakeRadius: 0.22
+  m_minFootSpeed: 0.2
+  m_maxSpeedForFullStrength: 10
+  m_minWakeStrength: 0.12
+  m_maxWakeStrength: 0.45
+  m_maxStrokeDistance: 3
+  m_emitOnFootTouchdown: 1
+  m_touchdownRadius: 0.32
+  m_touchdownStrength: 0.45
+  m_emitOnPlayerLanding: 1
+  m_landingRadius: 0.55
+  m_landingStrength: 0.85
+  m_minLandingFallSpeed: 1.5
 --- !u!1 &1163777003
 GameObject:
   m_ObjectHideFlags: 0
@@ -85697,6 +85780,62 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 302610411674959744, guid: 547bdcb48addfd5449f128ba9d0976ea, type: 3}
   m_PrefabInstance: {fileID: 680321115}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &2030923102
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2030923104}
+  - component: {fileID: 2030923103}
+  m_Layer: 0
+  m_Name: WaterRippleSimulator
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &2030923103
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2030923102}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2acdca815a590914eae761774830ee96, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::WaterRippleSimulator
+  m_followTarget: {fileID: 1151573611}
+  m_simulationShader: {fileID: 4800000, guid: c11def5332ae26044b3f1ad4c77a4de9, type: 3}
+  m_resolution: 512
+  m_areaSize: 10
+  m_waterSurfaceY: 0
+  m_heightFadeRange: 0.5
+  m_edgeFadeWidth: 0.1
+  m_waveSpeed: 0.55
+  m_damping: 0.975
+  m_borderAbsorptionWidth: 0.08
+  m_simulationHz: 60
+  m_maxStepsPerFrame: 3
+--- !u!4 &2030923104
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2030923102}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -108.06094, y: 0, z: 56.60003}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!43 &2033437552
 Mesh:
   m_ObjectHideFlags: 8
@@ -145589,3 +145728,5 @@ SceneRoots:
   - {fileID: 1589396934}
   - {fileID: 425357793}
   - {fileID: 1090334382}
+  - {fileID: 2030923104}
+  - {fileID: 24777216}
