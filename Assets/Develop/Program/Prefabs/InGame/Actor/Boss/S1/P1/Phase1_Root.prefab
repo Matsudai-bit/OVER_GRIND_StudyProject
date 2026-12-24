@@ -2924,6 +2924,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4c30ab5d26ba0fe4e945872f1ef6b84e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::S1P1BossLegsController
+  m_leftRailWeakPoint: {fileID: 2586053807343561255}
+  m_rightRailWeakPoint: {fileID: 7320278119714318982}
   m_gameplaySequenceRequestEvent: {fileID: 11400000, guid: 4dc2b7f2102872a4f8bf0215897508d3, type: 2}
   m_destructionObjective: {fileID: 6568261938029356045}
   m_sequenceEventAsset: {fileID: 11400000, guid: fe05cabe0d02bcc488ea248ebee3abba, type: 2}
@@ -5981,6 +5983,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 7474431318857444362}
     m_Modifications:
+    - target: {fileID: 8476755672211366800, guid: 1f69aebcbda555942b8326fc65651d32, type: 3}
+      propertyPath: m_weakPoint
+      value:
+      objectReference: {fileID: 2586053807343561255}
     - target: {fileID: 935146476340572097, guid: 1f69aebcbda555942b8326fc65651d32, type: 3}
       propertyPath: m_Name
       value: Left_RailPoint
@@ -9150,6 +9156,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 7474431318857444362}
     m_Modifications:
+    - target: {fileID: 8476755672211366800, guid: 1f69aebcbda555942b8326fc65651d32, type: 3}
+      propertyPath: m_weakPoint
+      value:
+      objectReference: {fileID: 7320278119714318982}
     - target: {fileID: 935146476340572097, guid: 1f69aebcbda555942b8326fc65651d32, type: 3}
       propertyPath: m_Name
       value: Right_RailPoint
